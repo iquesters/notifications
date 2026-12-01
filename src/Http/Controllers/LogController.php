@@ -99,7 +99,7 @@ class LogController extends Controller
             'error' => $log->error,
             'attempts' => $log->attempts,
             'can_resend' => Resender::canResend($log) ? '1' : '0',
-            'when' => ($log->sent_at ?? $log->created_at)?->format('j M Y, g:i A'),
+            'when' => (\Iquesters\Foundation\Support\LocalTime::show($log->sent_at ?? $log->created_at, 'datetime') ?: null),
         ];
     }
 }

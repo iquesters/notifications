@@ -37,7 +37,7 @@
             <p class="small text-muted mb-3">
                 Sends an email to you ({{ auth()->user()->email }}) through the saved settings, so you can see it arrives and how it looks.
                 @if ($lastTest)
-                    <br>Last test {{ $lastTest['at']->format('j M Y, g:i A') }}:
+                    <br>Last test {{ \Iquesters\Foundation\Support\LocalTime::show($lastTest['at'], 'datetime') }}:
                     <span class="{{ str_starts_with((string) $lastTest['result'], 'Failed') ? 'text-danger' : 'text-success' }}">{{ $lastTest['result'] }}</span>
                 @endif
             </p>
