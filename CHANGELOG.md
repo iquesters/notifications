@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Dates and times shown the way each viewer wants** (their time zone, date format and clock; foundation `LocalTime`): The email log's sent time, the settings page's last test. Needs foundation 2.3. Stored times stay UTC; dates on their own (no time of day) are shown in the person's date format.
+
+## [1.0.0] – 2026-11-27
+
 ### Added (when sending fails)
 - **Tried again without a queue or cron**: a failed email is tried again in the same send, 5 then 15 seconds later, up to `tries` (3) in all. This runs after the page has answered, so nobody waits; a short mail-server hiccup no longer loses the email. Still failing: *Failed*, with the reason.
 - **Send again** in *Sent messages*: open a message for its details (to whom, subject, status, tries, why it failed) and, when it failed, *Send again* (form `notification-log-resend`, `POST /notifications/logs/{uid}/resend`, one try, says why when it still fails). A message holding a one-time code (type option `secret`) can't be sent again: the code isn't kept; the person asks for a new one.
