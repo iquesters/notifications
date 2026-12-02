@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Every column header sorts**, by what the column shows (a status by its status, an amount by the amount, a date by the date), not only a few; **Shift-click sorts by several columns** (`?sort=status_label,-created_at`). Logs and Message templates ignored the header click before.
+
+## [1.1.0] – 2026-12-01
+
 ### Changed
 - **Dates and times shown the way each viewer wants** (their time zone, date format and clock; foundation `LocalTime`): The email log's sent time, the settings page's last test. Needs foundation 2.3. Stored times stay UTC; dates on their own (no time of day) are shown in the person's date format.
 

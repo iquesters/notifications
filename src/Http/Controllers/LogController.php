@@ -4,6 +4,7 @@ namespace Iquesters\Notifications\Http\Controllers;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\View\View;
@@ -36,6 +37,22 @@ class LogController extends Controller
         $offset = max(0, (int) $request->query('offset', 0));
         $length = min(100, max(1, (int) $request->query('length', 25)));
         $total = (clone $query)->count();
+        // The table's column → what it sorts by; ?sort=status_label,-when sorts by several (Shift-click).
+        $sorts = [
+            'name' => DB::raw("coalesce(nullif(recipient_name, ''), recipient)"),
+            'recipient' => 'recipient',
+            'message' => 'type',
+            'channel' => 'channel',
+            'subject' => 'subject',
+            'status_label' => 'status',
+            'error' => 'error',
+            'when' => DB::raw('coalesce(sent_at, created_at)'),
+        ];
+        foreach (array_filter(explode(',', (string) $request->query('sort', ''))) as $sort) {
+            if ($column = $sorts[ltrim($sort, '-')] ?? null) {
+                $query->orderBy($column, str_starts_with($sort, '-') ? 'desc' : 'asc');
+            }
+        }
         $rows = $query->latest('id')->skip($offset)->take($length)->get()->map(fn (NotificationLog $log) => $this->row($log))->all();
 
         return ApiResponse::success($rows, 'OK', 200, ['pagination' => ['total' => $total, 'offset' => $offset, 'length' => $length]]);

@@ -40,6 +40,17 @@ class TemplateController extends Controller
             })
             ->map(fn (NotificationTemplate $t) => $this->row($t))
             ->values();
+        // A column header sorts by what the column shows; ?sort=module,-label sorts by several (Shift-click).
+        $sorts = [];
+        foreach (array_filter(explode(',', (string) $request->query('sort', ''))) as $sort) {
+            $key = ltrim($sort, '-');
+            if (in_array($key, ['label', 'module', 'channel', 'subject', 'wording', 'status_label'], true)) {
+                $sorts[] = [fn (array $row) => mb_strtolower((string) ($row[$key] ?? '')), str_starts_with($sort, '-') ? 'desc' : 'asc'];
+            }
+        }
+        if ($sorts) {
+            $rows = $rows->sortBy($sorts)->values();
+        }
         $offset = max(0, (int) $request->query('offset', 0));
         $length = min(100, max(1, (int) $request->query('length', 25)));
 
