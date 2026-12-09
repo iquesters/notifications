@@ -25,5 +25,8 @@ class NotificationsServiceProvider extends BaseServiceProvider
 
         // Uids are UUIDv7 now (foundation Support\Uid): old links with their ULIDs still work.
         Uid::acceptLegacyFor('Iquesters\\Notifications\\Http\\Controllers');
+
+        // Deleting or merging accounts (foundation AccountLifecycle): Sent messages kept without the address, or moved.
+        \Iquesters\Notifications\Support\AccountData::register();
     }
 }
