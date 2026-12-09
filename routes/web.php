@@ -4,8 +4,9 @@ use Illuminate\Support\Facades\Route;
 use Iquesters\Notifications\Http\Controllers\LogController;
 use Iquesters\Notifications\Http\Controllers\SettingsController;
 use Iquesters\Notifications\Http\Controllers\TemplateController;
+use Iquesters\Foundation\Support\Uid;
 
-$ulid = '[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}';
+$ulid = Uid::PATTERN;
 
 // Super-admins and org-admins; the controllers limit them to their organisations.
 Route::middleware(['web', 'auth', 'ensure.notifications.manager'])->prefix('notifications')->name('notifications.')->group(function () use ($ulid) {

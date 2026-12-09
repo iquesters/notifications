@@ -22,6 +22,7 @@ use Orchestra\Testbench\TestCase as Orchestra;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionServiceProvider;
 use Symfony\Component\Mime\Email;
+use Iquesters\Foundation\Support\Uid;
 
 #[WithMigration]
 abstract class TestCase extends Orchestra
@@ -108,7 +109,7 @@ abstract class TestCase extends Orchestra
     protected function makeOrganisation(string $name = 'TTV Alumni'): Organisation
     {
         return Organisation::create([
-            'uid' => (string) Str::ulid(),
+            'uid' => Uid::make(),
             'name' => $name,
             'description' => "{$name} organisation",
             'status' => 'active',
