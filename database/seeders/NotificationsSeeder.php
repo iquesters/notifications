@@ -64,7 +64,7 @@ class NotificationsSeeder extends BaseSeeder
             [
                 'key' => 'notification-settings',
                 'icon' => 'fas fa-gear',
-                'label' => 'Email settings',
+                'label' => 'Notification settings',
                 'route' => 'notifications.settings.index',
                 'permission' => self::MANAGE_PERMISSION,
             ],

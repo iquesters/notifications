@@ -1,10 +1,10 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Iquesters\Foundation\Support\Uid;
 use Iquesters\Notifications\Http\Controllers\LogController;
 use Iquesters\Notifications\Http\Controllers\SettingsController;
 use Iquesters\Notifications\Http\Controllers\TemplateController;
-use Iquesters\Foundation\Support\Uid;
 
 $ulid = Uid::PATTERN;
 
@@ -29,4 +29,6 @@ Route::middleware(['web', 'auth', 'ensure.notifications.manager'])->prefix('noti
     Route::get('settings/{uid}', [SettingsController::class, 'edit'])->where('uid', $ulid)->name('settings.edit');
     Route::put('settings/{uid}', [SettingsController::class, 'update'])->where('uid', $ulid)->name('settings.update');
     Route::post('settings/{uid}/test', [SettingsController::class, 'test'])->where('uid', $ulid)->name('settings.test');
+    // What it sends, and how: Email / WhatsApp / Mobile per message (form notification-channels).
+    Route::put('settings/{uid}/channels', [SettingsController::class, 'channels'])->where('uid', $ulid)->name('settings.channels');
 });

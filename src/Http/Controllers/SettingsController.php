@@ -9,9 +9,10 @@ use Illuminate\Routing\Controller;
 use Illuminate\View\View;
 use Iquesters\Notifications\Jobs\SendNotification;
 use Iquesters\Notifications\Models\NotificationChannel;
-use Iquesters\Notifications\Support\OrganisationMailer;
 use Iquesters\Notifications\Support\NotificationAccess;
 use Iquesters\Notifications\Support\NotificationForms;
+use Iquesters\Notifications\Support\OrganisationChannels;
+use Iquesters\Notifications\Support\OrganisationMailer;
 use Iquesters\Organisation\Models\Organisation;
 
 /** An organisation's email settings (form notification-email-settings): who the emails come from, where replies go. */
@@ -33,8 +34,12 @@ class SettingsController extends Controller
         $organisation = $this->organisation($request, $uid);
         $email = NotificationChannel::for((int) $organisation->id, 'email');
 
+        NotificationForms::syncChannels();
+
         return view('notifications::admin.settings', [
             'organisation' => $organisation,
+            'channelsFormId' => NotificationForms::CHANNELS,
+            'channels' => OrganisationChannels::values((int) $organisation->id),
             'organisations' => Organisation::query()->whereIn('id', NotificationAccess::organisationIds($request->user()))->orderBy('name')->get(['uid', 'name']),
             'formId' => NotificationForms::EMAIL_SETTINGS,
             'testFormId' => NotificationForms::EMAIL_TEST,
@@ -127,6 +132,16 @@ class SettingsController extends Controller
         $channel?->forceFill(['tested_at' => now(), 'test_result' => 'Sent to '.$to])->save();
 
         return response()->json(['success' => true, 'message' => "Test email sent to {$to} through {$via}. Check the inbox (and Spam)."]);
+    }
+
+    /** Save what the organisation sends, and how (form notification-channels). */
+    public function channels(Request $request, string $uid): JsonResponse
+    {
+        $organisation = $this->organisation($request, $uid);
+        $request->validate(['send_by' => ['nullable', 'array'], 'send_by.*' => ['string', 'in:email,whatsapp']]);
+        OrganisationChannels::save((int) $organisation->id, $request->all(), (int) $request->user()->id);
+
+        return response()->json(['success' => true, 'message' => 'Saved: your messages go out as set here.', 'data' => OrganisationChannels::values((int) $organisation->id)]);
     }
 
     private function organisation(Request $request, string $uid): Organisation

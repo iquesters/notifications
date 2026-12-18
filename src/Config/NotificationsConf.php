@@ -31,6 +31,29 @@ class NotificationsConf extends BaseConf
     /** Where that line links to (empty: plain text). */
     protected string $footer_credit_url;
 
+    /**
+     * WhatsApp too, from one platform number (Meta Cloud API), for the messages each
+     * organisation switches on (its Notifications page; each one costs money). Needs the
+     * number's id, the access token and one approved Utility template (see Support\WhatsApp).
+     * Off: email only, as before.
+     */
+    protected bool $whatsapp_enabled;
+
+    /** The WhatsApp number's id (Meta: WhatsApp Manager, API setup: Phone number ID). */
+    protected string $whatsapp_phone_number_id;
+
+    /** A permanent access token of the WhatsApp Business account (a system user's). Stored encrypted. */
+    protected string $whatsapp_access_token;
+
+    /** The one template every WhatsApp message uses: its name in WhatsApp Manager. */
+    protected string $whatsapp_template;
+
+    /** The template's language code, as approved (e.g. en, en_US). */
+    protected string $whatsapp_language;
+
+    /** The Graph API version, e.g. v23.0. */
+    protected string $whatsapp_graph_version;
+
     protected function prepareDefault(BaseConf $default_values)
     {
         $default_values->send_enabled = true;
@@ -39,6 +62,13 @@ class NotificationsConf extends BaseConf
         $default_values->tries = 3;
         $default_values->footer_credit_text = 'Platform developed by Iquesters Solutions LLP';
         $default_values->footer_credit_url = 'https://iquesters.com';
+        // Off: email only, as before.
+        $default_values->whatsapp_enabled = false;
+        $default_values->whatsapp_phone_number_id = '';
+        $default_values->whatsapp_access_token = '';
+        $default_values->whatsapp_template = 'notification_update';
+        $default_values->whatsapp_language = 'en';
+        $default_values->whatsapp_graph_version = 'v23.0';
     }
 
     protected function rules(): array
@@ -50,6 +80,12 @@ class NotificationsConf extends BaseConf
             'tries' => 'integer|between:1,10',
             'footer_credit_text' => 'nullable|string|max:200',
             'footer_credit_url' => 'nullable|url|max:255',
+            'whatsapp_enabled' => 'boolean',
+            'whatsapp_phone_number_id' => 'nullable|string|max:64',
+            'whatsapp_access_token' => 'nullable|string|max:1000',
+            'whatsapp_template' => 'nullable|string|max:512',
+            'whatsapp_language' => 'string|max:16',
+            'whatsapp_graph_version' => 'string|max:16',
         ];
     }
 }
