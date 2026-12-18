@@ -2,10 +2,17 @@
 
 namespace Iquesters\Notifications\Tests\Feature;
 
+use Illuminate\Support\Facades\DB;
+use Iquesters\Foundation\Support\ConfProvider;
 use Iquesters\Notifications\Database\Seeders\NotificationsSeeder;
+use Iquesters\Notifications\Enums\Module;
+use Iquesters\Notifications\Jobs\SendNotification;
+use Iquesters\Notifications\Models\NotificationChannel;
 use Iquesters\Notifications\Models\NotificationLog;
 use Iquesters\Notifications\Models\NotificationTemplate;
 use Iquesters\Notifications\Notifications;
+use Iquesters\Notifications\Support\NotificationTypes;
+use Iquesters\Notifications\Support\OrganisationMailer;
 use Iquesters\Notifications\Support\Templates;
 use Iquesters\Notifications\Tests\TestCase;
 
@@ -93,7 +100,7 @@ class NotificationsTest extends TestCase
 
     public function test_an_app_message_is_sent_at_once_from_the_app_without_keeping_the_secret(): void
     {
-        app(\Iquesters\Notifications\Support\NotificationTypes::class)->register('auth.sign_in_code', [
+        app(NotificationTypes::class)->register('auth.sign_in_code', [
             'label' => 'Sign-in code',
             'platform' => true,
             'required' => true,
@@ -138,6 +145,27 @@ class NotificationsTest extends TestCase
         $this->assertStringContainsString('Platform developed by Iquesters Solutions LLP', $html);
     }
 
+    public function test_the_header_shows_the_name_beside_the_logo_unless_the_apps_logo_already_shows_it(): void
+    {
+        $organisation = $this->makeOrganisation('TTV Alumni Association');
+        $logo = 'https://example.test/logo.png';
+
+        // Off (the default): the name beside every logo, as before.
+        $this->assertTrue(SendNotification::headerShowsName(null, $logo));
+
+        ConfProvider::from(Module::NOTIFICATIONS)->update(['logo_shows_name' => true]);
+        $this->assertFalse(SendNotification::headerShowsName(null, $logo));
+        // No logo, or an organisation's email: the name all the same.
+        $this->assertTrue(SendNotification::headerShowsName(null, null));
+        $this->assertTrue(SendNotification::headerShowsName($organisation, $logo));
+
+        $header = fn (bool $showName) => view('notifications::emails.layout', ['body' => 'Hi', 'organisation' => null, 'brandName' => 'Shoz',
+            'logoUrl' => $logo, 'showName' => $showName, 'appName' => 'Shoz', 'subject' => 'Your code', 'credit' => null])->render();
+        $this->assertStringContainsString('font-size:16px;vertical-align:middle;">Shoz</span>', $header(true));
+        $this->assertStringNotContainsString('font-size:16px;vertical-align:middle;">Shoz</span>', $header(false));
+        $this->assertStringContainsString('alt="Shoz"', $header(false));
+    }
+
     public function test_an_organisation_sends_through_its_own_email_account(): void
     {
         $this->seed(NotificationsSeeder::class);
@@ -154,13 +182,13 @@ class NotificationsTest extends TestCase
         $this->actingAs($admin)->putJson('/notifications/settings/'.$organisation->uid, $own + ['smtp_password' => 's3cret'])->assertOk();
         // Kept when left empty; never shown again.
         $this->actingAs($admin)->putJson('/notifications/settings/'.$organisation->uid, $own)->assertOk();
-        $settings = \Iquesters\Notifications\Models\NotificationChannel::for($organisation->id, 'email');
+        $settings = NotificationChannel::for($organisation->id, 'email');
         $this->assertSame(['s3cret', 'office@ttv.test'], [$settings->setting('smtp_password'), $settings->setting('from_address')]);
-        $this->assertStringNotContainsString('s3cret', (string) \Illuminate\Support\Facades\DB::table('notification_channels')->value('settings'));
+        $this->assertStringNotContainsString('s3cret', (string) DB::table('notification_channels')->value('settings'));
         $this->actingAs($admin)->get('/notifications/settings/'.$organisation->uid)->assertOk()->assertDontSee('s3cret');
 
         // Its emails go through its account, from its address: here the account fails, which is recorded (nothing breaks).
-        [, $from] = \Iquesters\Notifications\Support\OrganisationMailer::for($organisation->id);
+        [, $from] = OrganisationMailer::for($organisation->id);
         $this->assertSame('office@ttv.test', $from);
         Templates::syncDefaults();
         $this->send($organisation->id);
@@ -208,7 +236,7 @@ class NotificationsTest extends TestCase
         $this->actingAs($admin)->postJson('/notifications/logs/'.$log->uid.'/resend')->assertStatus(422);
 
         // A message that held a one-time code is never sent again (the code isn't kept).
-        app(\Iquesters\Notifications\Support\NotificationTypes::class)->register('auth.sign_in_code', [
+        app(NotificationTypes::class)->register('auth.sign_in_code', [
             'label' => 'Sign-in code', 'platform' => true, 'required' => true, 'secret' => ['code'],
             'defaults' => ['email' => ['subject' => 'Code', 'body' => '{{code}}']],
         ]);

@@ -57,6 +57,7 @@ When it happens:
 | `use_queue` | `false` | Send through a queue (needs a worker; retries). Off: sent right after the page answers |
 | `queue` | `default` | The queue the messages go through (with `use_queue`) |
 | `tries` | `3` | Attempts before a message is marked failed: without a queue, tried again in the same send (5 s, then 15 s later); with `use_queue`, by the worker with back-off. A failed message can be sent again from *Sent messages* |
+| `logo_shows_name` | `false` | The app's logo already shows its name (a wordmark): the app's own emails, e.g. a sign-in code, show the logo alone instead of the logo and the name. An organisation's emails always show its name |
 | `whatsapp_enabled` | `false` | WhatsApp too, from one platform number, for the messages each organisation switches on. Off: email only |
 | `whatsapp_phone_number_id` | empty | Meta WhatsApp Manager, API setup: *Phone number ID* |
 | `whatsapp_access_token` | empty | A permanent token (a system user's) of the WhatsApp Business account; stored encrypted |

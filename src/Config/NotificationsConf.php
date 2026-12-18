@@ -32,6 +32,13 @@ class NotificationsConf extends BaseConf
     protected string $footer_credit_url;
 
     /**
+     * The app's logo already shows its name (a wordmark): the app's own emails (e.g. a
+     * sign-in code) show the logo alone instead of the logo and the name. Off: both, as
+     * before. An organisation's emails always show its name.
+     */
+    protected bool $logo_shows_name;
+
+    /**
      * WhatsApp too, from one platform number (Meta Cloud API), for the messages each
      * organisation switches on (its Notifications page; each one costs money). Needs the
      * number's id, the access token and one approved Utility template (see Support\WhatsApp).
@@ -62,6 +69,7 @@ class NotificationsConf extends BaseConf
         $default_values->tries = 3;
         $default_values->footer_credit_text = 'Platform developed by Iquesters Solutions LLP';
         $default_values->footer_credit_url = 'https://iquesters.com';
+        $default_values->logo_shows_name = false;
         // Off: email only, as before.
         $default_values->whatsapp_enabled = false;
         $default_values->whatsapp_phone_number_id = '';
@@ -80,6 +88,7 @@ class NotificationsConf extends BaseConf
             'tries' => 'integer|between:1,10',
             'footer_credit_text' => 'nullable|string|max:200',
             'footer_credit_url' => 'nullable|url|max:255',
+            'logo_shows_name' => 'boolean',
             'whatsapp_enabled' => 'boolean',
             'whatsapp_phone_number_id' => 'nullable|string|max:64',
             'whatsapp_access_token' => 'nullable|string|max:1000',

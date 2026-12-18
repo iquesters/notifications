@@ -140,13 +140,15 @@ class SendNotification implements ShouldQueue
     {
         [$organisation] = self::sender($organisationId);
         $appName = self::appName();
+        // The organisation's logo, else the app's.
+        $logoUrl = self::logoUrl($organisation) ?? self::appLogoUrl();
 
         return view('notifications::emails.layout', [
             'body' => Renderer::html($template['body'] ?? '', $values),
             'organisation' => $organisation,
             'brandName' => $organisation?->name ?: $appName,
-            // The organisation's logo, else the app's.
-            'logoUrl' => self::logoUrl($organisation) ?? self::appLogoUrl(),
+            'logoUrl' => $logoUrl,
+            'showName' => self::headerShowsName($organisation, $logoUrl),
             'appName' => $appName,
             'subject' => self::subject($template, $values),
             'credit' => self::footerCredit(),
@@ -178,6 +180,24 @@ class SendNotification implements ShouldQueue
     }
 
     /** The footer's last line (who built the platform) and its link, from the settings; null hides it. */
+    /**
+     * Whether the header shows the name beside the logo: always for an organisation and
+     * without a logo; for the app's own emails not when its logo already shows its name
+     * (setting logo_shows_name).
+     */
+    public static function headerShowsName(?Organisation $organisation, ?string $logoUrl): bool
+    {
+        if ($organisation || ! $logoUrl) {
+            return true;
+        }
+
+        try {
+            return ! ConfProvider::from(Module::NOTIFICATIONS)->logo_shows_name;
+        } catch (\Throwable $e) {
+            return true;
+        }
+    }
+
     public static function footerCredit(): ?array
     {
         try {
