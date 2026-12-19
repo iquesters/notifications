@@ -5,6 +5,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (review of #5, 19 Dec)
+- **Rolling back the uid move puts back `notification_logs.ref_id`** (what each message was about): its old ULID, found in the table of that kind of record (`ref_type`: an order, a registration…), whichever module owns it. A reference that isn't a uid (an id) stays as it is.
+- **Old links (ULIDs) are converted only while this module's uid migration has run**: not before `migrate`, and not after a rollback, when a redirect to the new uid found nothing (foundation `Uid::acceptLegacyFor()` with the migration's name).
+
+### Added
+- **Setting `logo_shows_name`** (18 Dec): where the app's logo is its name (a wordmark), the app's own emails (e.g. a sign-in code) show the logo alone, not the name twice. Off by default (the logo and the name, as before); an organisation's emails always show its name. A super admin sets it in the notifications settings.
+- **WhatsApp, the second channel** (18 Dec): one platform number (Meta Cloud API) and one approved Utility template for every message (`Hi {{1}}, an update from {{2}}: {{3}} Details: {{4}}`), so it is set up once. A type declares its line and link (`'whatsapp' => ['text' => …, 'link' => …, 'recommended' => true]`), the sender passes `phone`. Logged like emails (channel `whatsapp`; skipped without a number; failed when WhatsApp refuses it, with its reason), and counted per organisation for charging later (`WhatsApp::sentCount()`). New settings `whatsapp_enabled` (off), `whatsapp_phone_number_id`, `whatsapp_access_token` (encrypted), `whatsapp_template`, `whatsapp_language`, `whatsapp_graph_version`. See the README.
+- **Each organisation's Notification settings** (18 Dec; was *Email settings*): a switch per channel (Email; WhatsApp, free for now and charged later; Mobile notifications, coming soon), then every message, grouped by module, with Email / WhatsApp / Mobile switches (`OrganisationChannels`, form `notification-channels`: one row per message with its switches lined up, using the opt-in user-interface keys `layout: "row"`, `switches` and an option's `badge`; Events first, then Payments and Membership, each in the order its module declared them, `NotificationTypes::declared()`). *Recommended* on the WhatsApp of the messages their modules recommend. To start: email on for all (as before), WhatsApp off for all. Emails switched off as a whole are skipped (*Emails are switched off for this organisation.*). Run `notifications:seed` for the menu's new name.
+- Deleting or merging accounts (foundation `AccountLifecycle`, `Support\AccountData`): a deleted account's Sent messages stay without its address, name or values; merging moves them.
+
+### Changed
+- **Template, channel and message log uids are UUIDv7.** New rows get a UUIDv7 (`Uid::make()`, needs foundation with `Support\Uid`). The migration `2026_12_09_000002_…_uids_to_uuid7` converts the rows there are: each old ULID becomes its UUIDv7 by a fixed rule (the same 128 bits with the version and variant set, so the time order is kept) and is kept in a new `legacy_uid` column; `uid` becomes 36 characters wide. Nothing is deleted and it can run again. Old links and API calls with ULIDs keep working: the routes take both (`Uid::PATTERN`) and foundation's `ConvertLegacyUids` sends a page to its new address (301) or converts the call in place. What each logged message was about (`notification_logs.ref_id`) is converted with them.
+
 ### Fixed
 - **Every column header sorts**, by what the column shows (a status by its status, an amount by the amount, a date by the date), not only a few; **Shift-click sorts by several columns** (`?sort=status_label,-created_at`). Logs and Message templates ignored the header click before.
 

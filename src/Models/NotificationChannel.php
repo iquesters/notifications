@@ -3,7 +3,7 @@
 namespace Iquesters\Notifications\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Str;
+use Iquesters\Foundation\Support\Uid;
 
 /** An organisation's (or the platform's) settings for one channel, e.g. email: from_name, reply_to. Settings are stored encrypted. */
 class NotificationChannel extends Model
@@ -16,7 +16,7 @@ class NotificationChannel extends Model
 
     protected static function booted(): void
     {
-        static::creating(fn (self $channel) => $channel->uid ??= (string) Str::ulid());
+        static::creating(fn (self $channel) => $channel->uid ??= Uid::make());
     }
 
     public function setting(string $key, mixed $default = null): mixed

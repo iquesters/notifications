@@ -15,6 +15,8 @@ use InvalidArgumentException;
  *         'variables' => ['name' => 'Payer name', 'reason' => 'Why it was rejected'],
  *         'sample' => ['name' => 'Rahul Sen', 'reason' => 'Not in the bank statement yet'],
  *         'defaults' => ['email' => ['subject' => '…', 'body' => '…']],
+ *         // Optional: may also go by WhatsApp (one line and a link; see Support\WhatsApp).
+ *         'whatsapp' => ['text' => 'Payment for {{reference}} not accepted: {{reason}}', 'link' => '{{pay_url}}'],
  *     ]);
  *
  * The defaults become the platform's templates (notifications:seed); an
@@ -48,12 +50,21 @@ class NotificationTypes
             'platform' => (bool) ($definition['platform'] ?? false),
             // Values never kept in the log (e.g. the code itself); shown there as ••••.
             'secret' => array_values((array) ($definition['secret'] ?? [])),
+            // Its WhatsApp line and link ({{name}} placeholders), when it may go by WhatsApp too
+            // (each organisation switches it on: see Support\WhatsApp); "recommended": marked so.
+            'whatsapp' => array_intersect_key((array) ($definition['whatsapp'] ?? []), array_flip(['text', 'link', 'recommended'])),
         ];
     }
 
     public function has(string $key): bool
     {
         return isset($this->types[$key]);
+    }
+
+    /** @return array<string, array> by key, in the order their modules declared them (e.g. a booking's steps) */
+    public function declared(): array
+    {
+        return $this->types;
     }
 
     public function get(string $key): ?array

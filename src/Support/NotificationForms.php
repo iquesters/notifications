@@ -4,7 +4,7 @@ namespace Iquesters\Notifications\Support;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
+use Iquesters\Foundation\Support\Uid;
 
 /** The module's form schemas (rebuilt by notifications:seed). */
 class NotificationForms
@@ -27,6 +27,9 @@ class NotificationForms
     /** "Send again" for a failed message ({uid} = the sent-message log). */
     public const RESEND = 'notification-log-resend';
 
+    /** What an organisation sends, and how: Email / WhatsApp / Mobile per message ({uid} = the organisation). */
+    public const CHANNELS = 'notification-channels';
+
     public static function syncAll(): void
     {
         self::upsert(self::TEMPLATE, 'Notification template', self::template());
@@ -35,6 +38,73 @@ class NotificationForms
         self::upsert(self::EMAIL_SETTINGS, 'Email settings', self::emailSettings());
         self::upsert(self::RESEND, 'Send a failed message again', self::button('/notifications/logs/{uid}/resend', 'Send again', 'Sending'));
         self::upsert(self::EMAIL_TEST, 'Send a test email', self::button('/notifications/settings/{uid}/test', 'Send me a test email', 'Sending'));
+        self::upsert(self::CHANNELS, 'What is sent, and how', self::channels());
+    }
+
+    /** The channels form again when the installed modules' messages changed (no seed needed). */
+    public static function syncChannels(): void
+    {
+        $schema = json_encode(self::channels(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (Schema::hasTable('form_schemas') && DB::table('form_schemas')->where('slug', self::CHANNELS)->value('schema') !== $schema) {
+            self::upsert(self::CHANNELS, 'What is sent, and how', self::channels());
+        }
+    }
+
+    /**
+     * An organisation's Notifications switches: the channels (Email; WhatsApp, free for now and
+     * charged later; Mobile notifications, coming soon), then every message of the installed
+     * modules, grouped by module, each with its channels as switches. WhatsApp only where the
+     * message has a WhatsApp line; "Recommended" where its module recommends it.
+     */
+    public static function channels(): array
+    {
+        $whatsAppReady = WhatsApp::ready();
+        $fields = [
+            ['id' => 'channels', 'type' => 'section', 'label' => 'How your messages go out', 'description' => 'Switch a channel off and none of your messages go by it. Email is free. WhatsApp is free for now; later each WhatsApp message will use notification credits. Mobile notifications are coming soon.'],
+            ['id' => 'send_by', 'label' => 'Send by', 'type' => 'checkbox', 'size' => 12, 'layout' => 'row', 'inline' => true, 'switches' => true,
+                'helperText' => 'Off: none of your messages go by that channel.', 'options' => [
+                    ['value' => 'email', 'label' => 'Email', 'hint' => 'Free'],
+                    ['value' => 'whatsapp', 'label' => 'WhatsApp', 'hint' => $whatsAppReady ? 'Free for now, charged later' : 'Free for now, charged later. Starts once set up on the platform'],
+                    ['value' => 'mobile', 'label' => 'Mobile', 'hint' => 'Coming soon', 'disabled' => true],
+                ]],
+        ];
+        $modules = ['event' => 'Events', 'payment' => 'Payments', 'community' => 'Membership', 'membership' => 'Membership', 'user' => 'Account'];
+        $byModule = [];
+        foreach (OrganisationChannels::types() as $key => $type) {
+            $byModule[$type['module']][$key] = $type;
+        }
+        foreach ($byModule as $module => $types) {
+            $fields[] = ['id' => 'module_'.preg_replace('/[^a-z0-9]+/', '_', $module), 'type' => 'section', 'label' => $modules[$module] ?? ucfirst($module),
+                'description' => 'Which channels each message goes by. We mark the ones we recommend for WhatsApp.'];
+            foreach ($types as $key => $type) {
+                $whatsApp = WhatsApp::available($key);
+                $fields[] = [
+                    'id' => OrganisationChannels::fieldId($key),
+                    'label' => $type['label'],
+                    'type' => 'checkbox',
+                    'size' => 12,
+                    'layout' => 'row',
+                    'inline' => true,
+                    'switches' => true,
+                    'helperText' => $type['description'],
+                    'options' => [
+                        array_filter(['value' => 'email', 'label' => 'Email', 'disabled' => $type['required'] ?: null, 'hint' => $type['required'] ? 'Always sent' : null]),
+                        array_filter(['value' => 'whatsapp', 'label' => 'WhatsApp', 'disabled' => $whatsApp ? null : true,
+                            'hint' => $whatsApp ? null : 'Email only', 'badge' => WhatsApp::recommended($key) ? 'Recommended' : null]),
+                        ['value' => 'mobile', 'label' => 'Mobile', 'hint' => 'Coming soon', 'disabled' => true],
+                    ],
+                ];
+            }
+        }
+
+        return [
+            'endpoint' => '/notifications/settings/{uid}/channels',
+            'method' => 'PUT',
+            'submitButtonLabel' => 'Save',
+            'allowEdit' => true,
+            'modes' => ['edit' => ['allowCancel' => false, 'allowDelete' => false], 'view' => ['allowDelete' => false]],
+            'fields' => $fields,
+        ];
     }
 
     public static function template(): array
@@ -106,7 +176,7 @@ class NotificationForms
 
         $existing = DB::table('form_schemas')->where('slug', $slug)->first(['uid', 'created_at']);
         DB::table('form_schemas')->updateOrInsert(['slug' => $slug], [
-            'uid' => $existing->uid ?? (string) Str::ulid(),
+            'uid' => $existing->uid ?? Uid::make(),
             'name' => $name,
             'description' => "Notifications module form ({$slug}); notifications:seed rebuilds it",
             'schema' => json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),

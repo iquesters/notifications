@@ -3,7 +3,7 @@
 namespace Iquesters\Notifications\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Str;
+use Iquesters\Foundation\Support\Uid;
 
 /** A message's wording for one channel: the platform's default (organisation_id null) or an organisation's own. */
 class NotificationTemplate extends Model
@@ -16,6 +16,6 @@ class NotificationTemplate extends Model
 
     protected static function booted(): void
     {
-        static::creating(fn (self $template) => $template->uid ??= (string) Str::ulid());
+        static::creating(fn (self $template) => $template->uid ??= Uid::make());
     }
 }

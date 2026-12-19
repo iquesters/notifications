@@ -3,7 +3,7 @@
 namespace Iquesters\Notifications\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Str;
+use Iquesters\Foundation\Support\Uid;
 
 /** One message to one person on one channel: queued, then sent, failed or skipped. */
 class NotificationLog extends Model
@@ -31,7 +31,7 @@ class NotificationLog extends Model
 
     protected static function booted(): void
     {
-        static::creating(fn (self $log) => $log->uid ??= (string) Str::ulid());
+        static::creating(fn (self $log) => $log->uid ??= Uid::make());
     }
 
     public function statusLabel(): string

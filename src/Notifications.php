@@ -11,7 +11,9 @@ use Iquesters\Notifications\Enums\Module;
 use Iquesters\Notifications\Jobs\SendNotification;
 use Iquesters\Notifications\Models\NotificationLog;
 use Iquesters\Notifications\Support\NotificationTypes;
+use Iquesters\Notifications\Support\OrganisationChannels;
 use Iquesters\Notifications\Support\Templates;
+use Iquesters\Notifications\Support\WhatsApp;
 
 /**
  * Send a message of a declared type to one person:
@@ -19,7 +21,8 @@ use Iquesters\Notifications\Support\Templates;
  *     Notifications::send('payment.rejected', $organisation, ['email' => …, 'name' => …, 'user_id' => …],
  *         ['name' => …, 'reason' => …], ref: $payment);
  *
- * Each channel the type has a template for is logged and sent (right after
+ * Each channel the type has a template for is logged and sent (WhatsApp only for the
+ * messages the organisation switched on, to the recipient's 'phone': Support\WhatsApp) (right after
  * the page has answered, or through a queue with the use_queue setting); a missing
  * address, a switched-off template or sending turned off is logged as
  * skipped. Never throws: a problem here must not break the caller's flow.
@@ -46,6 +49,8 @@ class Notifications
                     $address === '' => 'No '.($channel === 'email' ? 'email address' : 'number').'.',
                     ! $template => 'No template.',
                     ! $template['active'] && ! $required => 'This message is switched off.',
+                    // The organisation switched emails off (its Notifications page).
+                    $channel === 'email' && ! $required && ! OrganisationChannels::emailOn($organisationId) => 'Emails are switched off for this organisation.',
                     ! $conf->send_enabled && ! $required => 'Sending is turned off.',
                     default => null,
                 };
@@ -65,6 +70,10 @@ class Notifications
                 if (! $skip) {
                     self::dispatch($log->id, (bool) $conf->use_queue, (string) $conf->queue);
                 }
+            }
+            // WhatsApp too, for the messages the organisation switched on (each costs money).
+            if (WhatsApp::sends($type, $organisationId)) {
+                self::whatsApp($type, $organisationId, $recipient, $variables, $ref, $conf);
             }
         } catch (\Throwable $e) {
             Log::error('Notification '.$type.' not sent: '.$e->getMessage());
@@ -111,6 +120,33 @@ class Notifications
             $log->update(['status' => NotificationLog::STATUS_FAILED, 'error' => mb_substr($e->getMessage(), 0, 1000)]);
 
             throw new \RuntimeException('The email could not be sent: '.$e->getMessage(), 0, $e);
+        }
+    }
+
+    /** One WhatsApp message (the platform's number): logged like an email, skipped without a number. */
+    private static function whatsApp(string $type, ?int $organisationId, array $recipient, array $variables, ?Model $ref, $conf): void
+    {
+        $number = WhatsApp::number($recipient['phone'] ?? null);
+        $skip = match (true) {
+            $number === '' => 'No WhatsApp number.',
+            ! $conf->send_enabled => 'Sending is turned off.',
+            default => null,
+        };
+        $log = NotificationLog::create([
+            'organisation_id' => $organisationId,
+            'type' => $type,
+            'channel' => 'whatsapp',
+            'recipient' => $number !== '' ? $number : '—',
+            'recipient_name' => $recipient['name'] ?? null,
+            'user_id' => $recipient['user_id'] ?? null,
+            'ref_type' => $ref ? $ref->getMorphClass() : null,
+            'ref_id' => $ref ? (string) ($ref->uid ?? $ref->getKey()) : null,
+            'variables' => self::forLog($type, $variables),
+            'status' => $skip ? NotificationLog::STATUS_SKIPPED : NotificationLog::STATUS_QUEUED,
+            'error' => $skip,
+        ]);
+        if (! $skip) {
+            self::dispatch($log->id, (bool) $conf->use_queue, (string) $conf->queue);
         }
     }
 
