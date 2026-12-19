@@ -4,6 +4,7 @@ namespace Iquesters\Notifications;
 
 use Iquesters\Foundation\Support\Uid;
 use Iquesters\Foundation\System\Providers\BaseServiceProvider;
+use Iquesters\Notifications\Support\AccountData;
 use Iquesters\Notifications\Support\NotificationTypes;
 
 class NotificationsServiceProvider extends BaseServiceProvider
@@ -24,9 +25,9 @@ class NotificationsServiceProvider extends BaseServiceProvider
         parent::boot();
 
         // Uids are UUIDv7 now (foundation Support\Uid): old links with their ULIDs still work.
-        Uid::acceptLegacyFor('Iquesters\\Notifications\\Http\\Controllers');
+        Uid::acceptLegacyFor('Iquesters\\Notifications\\Http\\Controllers', '2026_12_09_000002_notifications_uids_to_uuid7');
 
         // Deleting or merging accounts (foundation AccountLifecycle): Sent messages kept without the address, or moved.
-        \Iquesters\Notifications\Support\AccountData::register();
+        AccountData::register();
     }
 }

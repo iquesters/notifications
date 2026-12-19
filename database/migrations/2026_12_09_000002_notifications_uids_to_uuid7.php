@@ -1,6 +1,10 @@
 <?php
 
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Iquesters\Foundation\Database\UidUpgrade;
 
 /**
@@ -22,6 +26,17 @@ return new class extends Migration
 
     public function down(): void
     {
+        // What each message was about: its old ULID again, found in the table of that kind of
+        // record (ref_type: an order, a registration…), whichever module owns it.
+        if (Schema::hasTable('notification_logs')) {
+            foreach (DB::table('notification_logs')->whereNotNull('ref_type')->distinct()->pluck('ref_type') as $type) {
+                $class = Relation::getMorphedModel($type) ?? $type;
+                if (is_string($class) && class_exists($class) && is_subclass_of($class, Model::class)) {
+                    UidUpgrade::restoreReferences('notification_logs', 'ref_id', [(new $class)->getTable()], ['ref_type' => $type]);
+                }
+            }
+        }
+
         UidUpgrade::restore(self::TABLES);
     }
 };

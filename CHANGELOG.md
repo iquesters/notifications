@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (review of #5, 19 Dec)
+- **Rolling back the uid move puts back `notification_logs.ref_id`** (what each message was about): its old ULID, found in the table of that kind of record (`ref_type`: an order, a registration…), whichever module owns it. A reference that isn't a uid (an id) stays as it is.
+- **Old links (ULIDs) are converted only while this module's uid migration has run**: not before `migrate`, and not after a rollback, when a redirect to the new uid found nothing (foundation `Uid::acceptLegacyFor()` with the migration's name).
+
 ### Added
 - **Setting `logo_shows_name`** (18 Dec): where the app's logo is its name (a wordmark), the app's own emails (e.g. a sign-in code) show the logo alone, not the name twice. Off by default (the logo and the name, as before); an organisation's emails always show its name. A super admin sets it in the notifications settings.
 - **WhatsApp, the second channel** (18 Dec): one platform number (Meta Cloud API) and one approved Utility template for every message (`Hi {{1}}, an update from {{2}}: {{3}} Details: {{4}}`), so it is set up once. A type declares its line and link (`'whatsapp' => ['text' => …, 'link' => …, 'recommended' => true]`), the sender passes `phone`. Logged like emails (channel `whatsapp`; skipped without a number; failed when WhatsApp refuses it, with its reason), and counted per organisation for charging later (`WhatsApp::sentCount()`). New settings `whatsapp_enabled` (off), `whatsapp_phone_number_id`, `whatsapp_access_token` (encrypted), `whatsapp_template`, `whatsapp_language`, `whatsapp_graph_version`. See the README.
