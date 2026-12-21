@@ -13,6 +13,7 @@ use Iquesters\Notifications\Notifications;
 use Iquesters\Notifications\Support\NotificationForms;
 use Iquesters\Notifications\Support\NotificationTypes;
 use Iquesters\Notifications\Support\OrganisationChannels;
+use Iquesters\Notifications\Support\Templates;
 use Iquesters\Notifications\Support\WhatsApp;
 use Iquesters\Notifications\Tests\TestCase;
 
@@ -123,6 +124,21 @@ class WhatsAppTest extends TestCase
         $this->assertSame(['skipped', 'No WhatsApp number.'], NotificationLog::query()->where('channel', 'whatsapp')->get(['status', 'error'])->map(fn ($l) => [$l->status, $l->error])->sole());
         Http::assertNothingSent();
         $this->assertSame(0, WhatsApp::sentCount($organisation->id, now()->startOfMonth(), now()->endOfMonth()));
+    }
+
+    public function test_a_message_switched_off_on_the_templates_page_goes_neither_way(): void
+    {
+        $this->setUpWhatsApp();
+        $organisation = $this->makeOrganisation();
+        $this->switchOn($organisation->id);
+        Templates::ensureFor($organisation->id);
+        NotificationTemplate::query()->where('organisation_id', $organisation->id)->where('type', 'event.registration.confirmed')->update(['active' => false]);
+
+        $this->book($organisation->id);
+
+        $this->assertSame([['email', 'skipped', 'rahul@example.test'], ['whatsapp', 'skipped', '919800000001']], $this->logs());
+        $this->assertSame(['This message is switched off.'], NotificationLog::query()->distinct()->pluck('error')->all());
+        Http::assertNothingSent();
     }
 
     public function test_whatsapp_refusing_it_marks_it_failed_and_the_email_still_goes(): void

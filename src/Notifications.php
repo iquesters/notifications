@@ -127,8 +127,13 @@ class Notifications
     private static function whatsApp(string $type, ?int $organisationId, array $recipient, array $variables, ?Model $ref, $conf): void
     {
         $number = WhatsApp::number($recipient['phone'] ?? null);
+        // Switched off on the Templates page: the message, whichever way it goes (there is one
+        // row for it, its email's).
+        $off = ! app(NotificationTypes::class)->get($type)['required']
+            && (Templates::effective($type, 'email', $organisationId)['active'] ?? true) === false;
         $skip = match (true) {
             $number === '' => 'No WhatsApp number.',
+            $off => 'This message is switched off.',
             ! $conf->send_enabled => 'Sending is turned off.',
             default => null,
         };
