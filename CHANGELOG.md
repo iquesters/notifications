@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (review, 21 Dec)
+- **Deleting an account leaves nothing personal in Sent messages** (`Support\AccountData`): the subject as sent (filled in with their name, or the WhatsApp text) and the error (a mail server's answer often names the address) are cleared too. The message's type, time and status stay.
+
 ### Fixed (review of #5, 19 Dec)
 - **Rolling back the uid move puts back `notification_logs.ref_id`** (what each message was about): its old ULID, found in the table of that kind of record (`ref_type`: an order, a registration…), whichever module owns it. A reference that isn't a uid (an id) stays as it is.
 - **Old links (ULIDs) are converted only while this module's uid migration has run**: not before `migrate`, and not after a rollback, when a redirect to the new uid found nothing (foundation `Uid::acceptLegacyFor()` with the migration's name).

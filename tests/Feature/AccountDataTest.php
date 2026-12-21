@@ -21,6 +21,7 @@ class AccountDataTest extends TestCase
     {
         $asha = $this->makeUser();
         $log = $this->log($asha->id);
+        $log->update(['status' => 'failed', 'error' => '550 5.1.1 <asha@example.test>: no such user']);
 
         AccountLifecycle::erase($asha->id);
 
@@ -28,7 +29,10 @@ class AccountDataTest extends TestCase
         $this->assertSame('—', $log->recipient);
         $this->assertNull($log->recipient_name);
         $this->assertNull($log->variables);
-        $this->assertSame('You are registered', $log->subject);
+        $this->assertNull($log->subject);
+        $this->assertNull($log->error);
+        // Which message it was, and what became of it, stay.
+        $this->assertSame(['event.registered', 'failed'], [$log->type, $log->status]);
     }
 
     public function test_merging_moves_the_messages(): void
