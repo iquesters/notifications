@@ -23,7 +23,7 @@
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;">
             <tr><td style="padding:20px 24px;border-bottom:1px solid #eceef1;">
                 @if ($logoUrl)<img src="{{ $logoUrl }}" alt="{{ $brandName }}" height="36" style="height:36px;max-width:180px;vertical-align:middle;margin-right:10px;border-radius:6px;">@endif
-                <span style="font-weight:600;font-size:16px;vertical-align:middle;">{{ $brandName }}</span>
+                @if ($showName ?? true)<span style="font-weight:600;font-size:16px;vertical-align:middle;">{{ $brandName }}</span>@endif
             </td></tr>
             <tr><td style="padding:24px;font-size:15px;line-height:1.55;">
                 {!! $body !!}

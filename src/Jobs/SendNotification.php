@@ -13,11 +13,14 @@ use Iquesters\Foundation\Support\ConfProvider;
 use Iquesters\Notifications\Enums\Module;
 use Iquesters\Notifications\Models\NotificationChannel;
 use Iquesters\Notifications\Models\NotificationLog;
+use Iquesters\Notifications\Support\NotificationTypes;
+use Iquesters\Notifications\Support\OrganisationMailer;
 use Iquesters\Notifications\Support\Renderer;
 use Iquesters\Notifications\Support\Templates;
+use Iquesters\Notifications\Support\WhatsApp;
 use Iquesters\Organisation\Models\Organisation;
 
-/** Sends one logged message (email for now) and records the outcome: through a queue, or right after the page has answered. */
+/** Sends one logged message (an email, or a WhatsApp message) and records the outcome: through a queue, or right after the page has answered. */
 class SendNotification implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
@@ -39,8 +42,9 @@ class SendNotification implements ShouldQueue
             return;
         }
         $log->increment('attempts');
-        $template = Templates::effective($log->type, $log->channel, $log->organisation_id);
-        $required = (bool) (app(\Iquesters\Notifications\Support\NotificationTypes::class)->get($log->type)['required'] ?? false);
+        // WhatsApp has one template for all (Support\WhatsApp): its wording is the type's.
+        $template = $log->channel === 'whatsapp' ? ['active' => true] : Templates::effective($log->type, $log->channel, $log->organisation_id);
+        $required = (bool) (app(NotificationTypes::class)->get($log->type)['required'] ?? false);
         if (! $template || (! $template['active'] && ! $required)) {
             $log->update(['status' => NotificationLog::STATUS_SKIPPED, 'error' => 'No active template when sending.']);
 
@@ -83,6 +87,8 @@ class SendNotification implements ShouldQueue
     {
         if ($log->channel === 'email') {
             $this->sendEmail($log, $template);
+        } elseif ($log->channel === 'whatsapp') {
+            WhatsApp::deliver($log, (array) $log->variables);
         }
     }
 
@@ -107,7 +113,7 @@ class SendNotification implements ShouldQueue
         [, $fromName, $replyTo] = self::sender($log->organisation_id);
         $html = self::html($log->organisation_id, $template, $values);
         // The organisation's own email account when it set one up, else the app's.
-        [$mailer, $fromAddress] = \Iquesters\Notifications\Support\OrganisationMailer::for($log->organisation_id);
+        [$mailer, $fromAddress] = OrganisationMailer::for($log->organisation_id);
 
         $mailer->html($html, function ($message) use ($log, $subject, $fromName, $replyTo, $fromAddress) {
             $message->to($log->recipient, $log->recipient_name)->subject($subject);
@@ -134,13 +140,15 @@ class SendNotification implements ShouldQueue
     {
         [$organisation] = self::sender($organisationId);
         $appName = self::appName();
+        // The organisation's logo, else the app's.
+        $logoUrl = self::logoUrl($organisation) ?? self::appLogoUrl();
 
         return view('notifications::emails.layout', [
             'body' => Renderer::html($template['body'] ?? '', $values),
             'organisation' => $organisation,
             'brandName' => $organisation?->name ?: $appName,
-            // The organisation's logo, else the app's.
-            'logoUrl' => self::logoUrl($organisation) ?? self::appLogoUrl(),
+            'logoUrl' => $logoUrl,
+            'showName' => self::headerShowsName($organisation, $logoUrl),
             'appName' => $appName,
             'subject' => self::subject($template, $values),
             'credit' => self::footerCredit(),
@@ -172,6 +180,24 @@ class SendNotification implements ShouldQueue
     }
 
     /** The footer's last line (who built the platform) and its link, from the settings; null hides it. */
+    /**
+     * Whether the header shows the name beside the logo: always for an organisation and
+     * without a logo; for the app's own emails not when its logo already shows its name
+     * (setting logo_shows_name).
+     */
+    public static function headerShowsName(?Organisation $organisation, ?string $logoUrl): bool
+    {
+        if ($organisation || ! $logoUrl) {
+            return true;
+        }
+
+        try {
+            return ! ConfProvider::from(Module::NOTIFICATIONS)->logo_shows_name;
+        } catch (\Throwable $e) {
+            return true;
+        }
+    }
+
     public static function footerCredit(): ?array
     {
         try {

@@ -1,0 +1,196 @@
+<?php
+
+namespace Iquesters\Notifications\Tests\Feature;
+
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Notifications\Database\Seeders\NotificationsSeeder;
+use Iquesters\Notifications\Enums\Module;
+use Iquesters\Notifications\Models\NotificationLog;
+use Iquesters\Notifications\Models\NotificationTemplate;
+use Iquesters\Notifications\Notifications;
+use Iquesters\Notifications\Support\NotificationForms;
+use Iquesters\Notifications\Support\NotificationTypes;
+use Iquesters\Notifications\Support\OrganisationChannels;
+use Iquesters\Notifications\Support\Templates;
+use Iquesters\Notifications\Support\WhatsApp;
+use Iquesters\Notifications\Tests\TestCase;
+
+/**
+ * WhatsApp, the second channel, and each organisation's Notifications page: set up on the
+ * platform (one number, one template), a message goes by WhatsApp too only where the
+ * organisation switched it on (all off to start, some Recommended); counted per organisation.
+ */
+class WhatsAppTest extends TestCase
+{
+    /** WhatsApp's answer: takes the message, or refuses it with this reason. */
+    private ?string $refusal = null;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        app(NotificationTypes::class)->register('event.registration.confirmed', [
+            'label' => 'Registration confirmed',
+            'module' => 'event',
+            'variables' => ['name' => 'Name', 'organisation' => 'Organisation', 'event' => 'Event', 'event_url' => 'Event page'],
+            'defaults' => ['email' => ['subject' => 'You\'re registered for {{event}}', 'body' => 'Dear {{name}}, see you at {{event}}.']],
+            'whatsapp' => ['text' => "You're registered for **{{event}}**.\nSee you there!", 'link' => '{{event_url}}', 'recommended' => true],
+        ]);
+        Http::fake(['graph.facebook.com/*' => fn () => $this->refusal === null
+            ? Http::response(['messages' => [['id' => 'wamid.1']]])
+            : Http::response(['error' => ['message' => $this->refusal]], 404)]);
+    }
+
+    /** The platform's number and template. */
+    private function setUpWhatsApp(): void
+    {
+        ConfProvider::from(Module::NOTIFICATIONS)->update(['whatsapp_enabled' => true, 'whatsapp_phone_number_id' => '1234567890', 'whatsapp_access_token' => 'test-token']);
+    }
+
+    /** The organisation's switches: WhatsApp on, for these messages (email for all). */
+    private function switchOn(int $organisationId, array $types = ['event.registration.confirmed'], array $sendBy = ['email', 'whatsapp']): void
+    {
+        $input = ['send_by' => $sendBy];
+        foreach (array_keys(OrganisationChannels::types()) as $type) {
+            $input[OrganisationChannels::fieldId($type)] = in_array($type, $types, true) ? ['email', 'whatsapp'] : ['email'];
+        }
+        OrganisationChannels::save($organisationId, $input, null);
+    }
+
+    private function book(?int $organisationId, array $recipient = []): void
+    {
+        Notifications::send('event.registration.confirmed', $organisationId, $recipient + ['email' => 'rahul@example.test', 'name' => 'Rahul Sen', 'phone' => '+91 98000 00001'], [
+            'name' => 'Rahul Sen', 'organisation' => 'TTV Alumni', 'event' => 'Annual Meet', 'event_url' => 'https://example.test/e/1',
+        ]);
+    }
+
+    /** @return array<int, array{0: string, 1: string, 2: string}> channel, status, recipient */
+    private function logs(): array
+    {
+        return NotificationLog::query()->orderBy('id')->get()->map(fn ($l) => [$l->channel, $l->status, $l->recipient])->all();
+    }
+
+    public function test_off_by_default_email_only(): void
+    {
+        // Not set up on the platform, though the organisation switched it on.
+        $organisation = $this->makeOrganisation();
+        $this->switchOn($organisation->id);
+        $this->book($organisation->id);
+        // Set up, but an organisation that hasn't switched it on.
+        $this->setUpWhatsApp();
+        $this->book($this->makeOrganisation('Other school')->id);
+
+        $this->assertSame([['email', 'sent', 'rahul@example.test'], ['email', 'sent', 'rahul@example.test']], $this->logs());
+        Http::assertNothingSent();
+    }
+
+    public function test_set_up_a_listed_message_goes_by_whatsapp_too_with_the_one_template(): void
+    {
+        $this->setUpWhatsApp();
+        $organisation = $this->makeOrganisation();
+        $this->switchOn($organisation->id);
+        $this->book($organisation->id);
+
+        $this->assertSame([['email', 'sent', 'rahul@example.test'], ['whatsapp', 'sent', '919800000001']], $this->logs());
+        Http::assertSent(fn (Request $request) => $request->url() === 'https://graph.facebook.com/v23.0/1234567890/messages'
+            && $request->hasHeader('Authorization', 'Bearer test-token')
+            && $request['to'] === '919800000001'
+            && $request['template']['name'] === 'notification_update'
+            && $request['template']['language']['code'] === 'en'
+            // One line each: name, organisation, the text (no ** marks), the link.
+            && array_column($request['template']['components'][0]['parameters'], 'text') === ['Rahul Sen', 'TTV Alumni', "You're registered for Annual Meet. See you there!", 'https://example.test/e/1']);
+        $whatsapp = NotificationLog::query()->where('channel', 'whatsapp')->sole();
+        $this->assertSame("You're registered for Annual Meet. See you there!", $whatsapp->subject);
+        // Counted for the organisation (to charge for it later).
+        $this->assertSame(1, WhatsApp::sentCount($organisation->id, now()->startOfMonth(), now()->endOfMonth()));
+    }
+
+    public function test_only_the_messages_switched_on_and_skipped_without_a_number(): void
+    {
+        // WhatsApp on for another message only, then switched off as a whole: email only.
+        $this->setUpWhatsApp();
+        $organisation = $this->makeOrganisation();
+        $this->switchOn($organisation->id, ['payment.rejected']);
+        $this->book($organisation->id);
+        $this->switchOn($organisation->id, ['event.registration.confirmed'], ['email']);
+        $this->book($organisation->id);
+        $this->assertSame([['email', 'sent', 'rahul@example.test'], ['email', 'sent', 'rahul@example.test']], $this->logs());
+
+        // Switched on, no number: logged as skipped, nothing sent.
+        NotificationLog::query()->delete();
+        $this->switchOn($organisation->id);
+        $this->book($organisation->id, ['phone' => '']);
+        $this->assertSame(['skipped', 'No WhatsApp number.'], NotificationLog::query()->where('channel', 'whatsapp')->get(['status', 'error'])->map(fn ($l) => [$l->status, $l->error])->sole());
+        Http::assertNothingSent();
+        $this->assertSame(0, WhatsApp::sentCount($organisation->id, now()->startOfMonth(), now()->endOfMonth()));
+    }
+
+    public function test_a_message_switched_off_on_the_templates_page_goes_neither_way(): void
+    {
+        $this->setUpWhatsApp();
+        $organisation = $this->makeOrganisation();
+        $this->switchOn($organisation->id);
+        Templates::ensureFor($organisation->id);
+        NotificationTemplate::query()->where('organisation_id', $organisation->id)->where('type', 'event.registration.confirmed')->update(['active' => false]);
+
+        $this->book($organisation->id);
+
+        $this->assertSame([['email', 'skipped', 'rahul@example.test'], ['whatsapp', 'skipped', '919800000001']], $this->logs());
+        $this->assertSame(['This message is switched off.'], NotificationLog::query()->distinct()->pluck('error')->all());
+        Http::assertNothingSent();
+    }
+
+    public function test_whatsapp_refusing_it_marks_it_failed_and_the_email_still_goes(): void
+    {
+        $this->refusal = 'Template name does not exist in the translation';
+        $this->setUpWhatsApp();
+        $organisation = $this->makeOrganisation();
+        $this->switchOn($organisation->id);
+        $this->book($organisation->id);
+
+        $whatsapp = NotificationLog::query()->where('channel', 'whatsapp')->sole();
+        $this->assertSame('failed', $whatsapp->status);
+        $this->assertStringContainsString('Template name does not exist', (string) $whatsapp->error);
+        $this->assertSame('sent', NotificationLog::query()->where('channel', 'email')->sole()->status);
+    }
+
+    public function test_the_organisations_notifications_page_switches_channels_and_messages(): void
+    {
+        $this->seed(NotificationsSeeder::class);
+        $organisation = $this->makeOrganisation();
+        $admin = $this->memberOf($organisation, 'admin');
+
+        // Every message with Email / WhatsApp / Mobile; WhatsApp only where it has a line, Recommended marked, Mobile to come.
+        $this->actingAs($admin)->get('/notifications/settings/'.$organisation->uid)->assertOk()->assertSee('Notifications of TTV Alumni');
+        $fields = collect(NotificationForms::channels()['fields'])->keyBy('id');
+        $booked = collect($fields[OrganisationChannels::fieldId('event.registration.confirmed')]['options'])->keyBy('value');
+        $rejected = collect($fields[OrganisationChannels::fieldId('payment.rejected')]['options'])->keyBy('value');
+        $this->assertSame(['Recommended', true, 'Coming soon'], [$booked['whatsapp']['badge'], $booked['mobile']['disabled'], $booked['mobile']['hint']]);
+        $this->assertSame([true, 'Email only'], [$rejected['whatsapp']['disabled'], $rejected['whatsapp']['hint']]);
+        $this->assertSame([true, 'row', 12], [$fields['send_by']['switches'], $fields['send_by']['layout'], $fields['send_by']['size']]);
+        // To start: email for everything, WhatsApp off.
+        $this->assertSame(['send_by' => ['email'], OrganisationChannels::fieldId('event.registration.confirmed') => ['email']],
+            array_intersect_key(OrganisationChannels::values($organisation->id), array_flip(['send_by', OrganisationChannels::fieldId('event.registration.confirmed')])));
+
+        // Saved: WhatsApp on for bookings; the payment email off.
+        $this->actingAs($admin)->putJson('/notifications/settings/'.$organisation->uid.'/channels', [
+            'send_by' => ['email', 'whatsapp'],
+            OrganisationChannels::fieldId('event.registration.confirmed') => ['email', 'whatsapp'],
+            OrganisationChannels::fieldId('payment.rejected') => [],
+        ])->assertOk()->assertJsonPath('data.send_by', ['email', 'whatsapp']);
+        $this->assertSame(['event.registration.confirmed'], OrganisationChannels::whatsAppTypes($organisation->id));
+        $this->assertFalse((bool) NotificationTemplate::query()->where('organisation_id', $organisation->id)->where('type', 'payment.rejected')->value('active'));
+
+        // Emails switched off as a whole: skipped, saying why.
+        $this->actingAs($admin)->putJson('/notifications/settings/'.$organisation->uid.'/channels', [
+            'send_by' => [], OrganisationChannels::fieldId('event.registration.confirmed') => ['email'],
+        ])->assertOk();
+        $this->book($organisation->id);
+        $this->assertSame(['skipped', 'Emails are switched off for this organisation.'], [NotificationLog::query()->latest('id')->value('status'), NotificationLog::query()->latest('id')->value('error')]);
+
+        // Another organisation's page: not theirs.
+        $other = $this->makeOrganisation('Other school');
+        $this->actingAs($admin)->putJson('/notifications/settings/'.$other->uid.'/channels', ['send_by' => ['email']])->assertNotFound();
+    }
+}
