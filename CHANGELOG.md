@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed (review, 21 Dec)
 - **Deleting an account leaves nothing personal in Sent messages** (`Support\AccountData`): the subject as sent (filled in with their name, or the WhatsApp text) and the error (a mail server's answer often names the address) are cleared too. The message's type, time and status stay.
 - **A message switched off on the Templates page doesn't go by WhatsApp either**: it is logged as skipped (*This message is switched off.*), as its email is.
+- **Needs user-interface 2.11** (`composer.json`): this module writes the new 36-character uids into its form schemas, and an older one's columns hold 26.
 
 ### Fixed (review of #5, 19 Dec)
 - **Rolling back the uid move puts back `notification_logs.ref_id`** (what each message was about): its old ULID, found in the table of that kind of record (`ref_type`: an order, a registration…), whichever module owns it. A reference that isn't a uid (an id) stays as it is.
