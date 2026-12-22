@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed (22 Dec): updating the database
-- **The conversion of message variables can run again after it stopped halfway** (`php artisan migrate`): nothing is lost and nothing is there twice.
+- **The conversion of message variables can run again after it stopped halfway** (`php artisan migrate`), and so can undoing it: nothing is lost and nothing is there twice.
 
 ### Added (22 Dec): a new version cuts nothing off
 - The worker finishes the message it is sending before a new version replaces it, so it shouldn't go out twice; its waiting while the database changes is no alert.

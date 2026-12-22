@@ -5,6 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Iquesters\Foundation\Database\SchemaHardening;
 use Iquesters\Foundation\Support\Author;
 
 /**
@@ -60,12 +61,13 @@ return new class extends Migration
         }
     }
 
+    /** Can run again after it stopped halfway: the new columns and tables go only when the JSON is complete. */
     public function down(): void
     {
-        if (Schema::hasColumn('notification_logs', 'variables')) {
+        if (! Schema::hasTable('notification_log_metas')) {
             return;
         }
-        Schema::table('notification_logs', fn (Blueprint $table) => $table->json('variables')->nullable()->after('ref_id'));
+        SchemaHardening::addColumns('notification_logs', fn (Blueprint $table) => $table->json('variables')->nullable()->after('ref_id'));
         foreach (DB::table('notification_log_metas')->where('status', 'active')->orderBy('ref_parent')->get()->groupBy('ref_parent') as $id => $rows) {
             DB::table('notification_logs')->where('id', $id)->update(['variables' => json_encode(Arr::undot($rows->pluck('meta_value', 'meta_key')->all()), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
         }

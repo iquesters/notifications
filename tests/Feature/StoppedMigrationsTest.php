@@ -22,7 +22,7 @@ class StoppedMigrationsTest extends TestCase
         $this->assertSame(['event.title' => 'Meet', 'name' => 'Asha'], DB::table('notification_log_metas')->where('ref_parent', $log)->orderBy('meta_key')->pluck('meta_value', 'meta_key')->all());
         $this->assertSame(0, DB::table('notification_log_metas')->whereNull('created_by')->count());
 
-        $migration->down();
+        $this->stopAndRunAgain($migration, '/^update `notification_logs`/', 'down');
         $this->assertEquals($variables, json_decode(DB::table('notification_logs')->where('id', $log)->value('variables'), true));
         $migration->up();
     }
