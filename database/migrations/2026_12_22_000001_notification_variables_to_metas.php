@@ -5,6 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Iquesters\Foundation\Support\Author;
 
 /**
  * No JSON in notification_logs (team rule): a message's variables (name => value, as its
@@ -49,9 +50,11 @@ return new class extends Migration
         foreach (Arr::dot(is_array($variables) ? $variables : []) as $key => $value) {
             if ($value !== null && $value !== [] && ! is_object($value)) {
                 $rows[] = ['ref_parent' => $log->id, 'meta_key' => mb_substr((string) $key, 0, 191), 'meta_value' => is_bool($value) ? ($value ? '1' : '0') : (string) $value,
-                    'status' => 'active', 'created_at' => $now, 'updated_at' => $now];
+                    'status' => 'active', 'created_at' => $now, 'updated_at' => $now, ...Author::system()];
             }
         }
+        // Again after a stop halfway: its variables once.
+        DB::table('notification_log_metas')->where('ref_parent', $log->id)->delete();
         if ($rows) {
             DB::table('notification_log_metas')->insert($rows);
         }
