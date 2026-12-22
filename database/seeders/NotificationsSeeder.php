@@ -106,6 +106,17 @@ class NotificationsSeeder extends BaseSeeder
         ['form' => NotificationForms::RESEND, 'mode' => 'edit', 'title' => 'Send again', 'when' => ['can_resend' => '1']],
     ];
 
+    /**
+     * Its tables as entities (foundation's EntityDefinitions): whose record it is, which fields are
+     * personal (masked in logs, in the person's export), what it belongs to. Changed only by this
+     * module's own code: the generic entity API may only read them (platform admins).
+     */
+    protected array $entities = [
+        'notification_logs' => ['table_name' => 'notification_logs', 'fields' => [], 'person' => 'user_id', 'personal' => ['recipient', 'recipient_name', 'subject', 'error'], 'parent' => ['organisations', 'organisation_id'], 'api_writes' => false],
+        'notification_templates' => ['table_name' => 'notification_templates', 'fields' => [], 'parent' => ['organisations', 'organisation_id'], 'api_writes' => false],
+        'notification_channels' => ['table_name' => 'notification_channels', 'fields' => [], 'personal' => ['settings'], 'parent' => ['organisations', 'organisation_id'], 'api_writes' => false],
+    ];
+
     protected array $permissions = [
         self::MANAGE_PERMISSION,
     ];

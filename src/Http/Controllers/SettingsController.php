@@ -7,6 +7,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\View\View;
+use Iquesters\Foundation\Activity\ActivityLog;
+use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Notifications\Jobs\SendNotification;
 use Iquesters\Notifications\Models\NotificationChannel;
 use Iquesters\Notifications\Support\NotificationAccess;
@@ -18,6 +20,8 @@ use Iquesters\Organisation\Models\Organisation;
 /** An organisation's email settings (form notification-email-settings): who the emails come from, where replies go. */
 class SettingsController extends Controller
 {
+    use Loggable;
+
     /** The organisation worked in, else the first one managed. */
     public function index(Request $request): RedirectResponse
     {
@@ -98,7 +102,14 @@ class SettingsController extends Controller
                 $settings['smtp_password'] = (string) $data['smtp_password'];
             }
         }
+        // Only which settings changed: their values hold addresses and a password.
+        $before = (array) $channel->settings + ['send_via' => 'app'];
+        $changed = array_keys(array_filter($settings, fn ($value, $key) => (string) ($before[$key] ?? '') !== (string) $value, ARRAY_FILTER_USE_BOTH));
         $channel->fill(['settings' => $settings, 'active' => true, 'updated_by' => $request->user()->id])->save();
+        if ($changed) {
+            ActivityLog::record('notifications.email_settings_changed', $channel, ['settings' => $changed]);
+            static::logInfo('Email settings changed', ['organisation_id' => $organisation->id, 'settings' => $changed, 'by' => $request->user()->id]);
+        }
 
         return response()->json(['success' => true, 'message' => $own ? 'Email settings saved. Send yourself a test email to check the account.' : 'Email settings saved.']);
     }
@@ -138,7 +149,8 @@ class SettingsController extends Controller
     public function channels(Request $request, string $uid): JsonResponse
     {
         $organisation = $this->organisation($request, $uid);
-        $request->validate(['send_by' => ['nullable', 'array'], 'send_by.*' => ['string', 'in:email,whatsapp']]);
+        $messages = array_map(fn (string $type) => OrganisationChannels::fieldId($type).'.*', array_keys(OrganisationChannels::types()));
+        $request->validate(['send_by' => ['nullable', 'array'], 'send_by.*' => ['string', 'in:email,whatsapp']] + array_fill_keys($messages, ['nullable', 'string']));
         OrganisationChannels::save((int) $organisation->id, $request->all(), (int) $request->user()->id);
 
         return response()->json(['success' => true, 'message' => 'Saved: your messages go out as set here.', 'data' => OrganisationChannels::values((int) $organisation->id)]);

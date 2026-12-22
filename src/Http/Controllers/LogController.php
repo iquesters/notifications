@@ -8,7 +8,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\View\View;
+use Iquesters\Foundation\Activity\ActivityLog;
 use Iquesters\Foundation\System\Http\ApiResponse;
+use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Notifications\Models\NotificationLog;
 use Iquesters\Notifications\Support\NotificationAccess;
 use Iquesters\Notifications\Support\NotificationTypes;
@@ -17,6 +19,8 @@ use Iquesters\Notifications\Support\Resender;
 /** Sent messages (generic table notification-log-table): what went out, to whom, and what happened. */
 class LogController extends Controller
 {
+    use Loggable;
+
     private const TONES = [
         NotificationLog::STATUS_SENT => 'success',
         NotificationLog::STATUS_QUEUED => 'info',
@@ -27,10 +31,10 @@ class LogController extends Controller
     public function data(Request $request): JsonResponse
     {
         $query = $this->scoped($request);
-        if (in_array($status = (string) $request->query('status', ''), array_keys(NotificationLog::LABELS), true)) {
+        if (in_array($status = self::text($request, 'status'), array_keys(NotificationLog::LABELS), true)) {
             $query->where('status', $status);
         }
-        if ($search = trim((string) $request->query('search', ''))) {
+        if ($search = self::text($request, 'search')) {
             $like = '%'.addcslashes($search, '%_\\').'%';
             $query->where(fn (Builder $q) => $q->where('recipient', 'like', $like)->orWhere('recipient_name', 'like', $like)->orWhere('subject', 'like', $like)->orWhere('type', 'like', $like));
         }
@@ -48,12 +52,16 @@ class LogController extends Controller
             'error' => 'error',
             'when' => DB::raw('coalesce(sent_at, created_at)'),
         ];
-        foreach (array_filter(explode(',', (string) $request->query('sort', ''))) as $sort) {
+        foreach (array_filter(explode(',', self::text($request, 'sort'))) as $sort) {
             if ($column = $sorts[ltrim($sort, '-')] ?? null) {
                 $query->orderBy($column, str_starts_with($sort, '-') ? 'desc' : 'asc');
             }
         }
-        $rows = $query->latest('id')->skip($offset)->take($length)->get()->map(fn (NotificationLog $log) => $this->row($log))->all();
+        // The switches are asked once for each kind of message, not for every row.
+        $off = [];
+        $rows = $query->latest('id')->skip($offset)->take($length)->get()->map(function (NotificationLog $log) use (&$off) {
+            return $this->row($log, $off);
+        })->all();
 
         return ApiResponse::success($rows, 'OK', 200, ['pagination' => ['total' => $total, 'offset' => $offset, 'length' => $length]]);
     }
@@ -75,16 +83,23 @@ class LogController extends Controller
     public function resend(Request $request, string $uid): JsonResponse
     {
         $log = $this->scoped($request)->where('uid', $uid)->firstOrFail();
-        if (! Resender::canResend($log)) {
-            return response()->json(['success' => false, 'message' => $log->status === NotificationLog::STATUS_FAILED
-                ? 'This message can\'t be sent again: it held a one-time code. The person asks for a new code instead.'
-                : 'Only a message that failed can be sent again.'], 422);
+        if ($refusal = Resender::refusal($log)) {
+            return response()->json(['success' => false, 'message' => $refusal], 422);
         }
         if (Resender::resend($log)) {
+            ActivityLog::record('notifications.message_resent', $log, ['message' => $log->type, 'channel' => $log->channel]);
+            static::logInfo('Message sent again', ['log' => $log->uid, 'message' => $log->type, 'channel' => $log->channel, 'by' => $request->user()->id]);
+
             return response()->json(['success' => true, 'message' => 'Sent to '.$log->recipient.'.', 'data' => $this->row($log->fresh())]);
         }
 
         return response()->json(['success' => false, 'message' => 'Still not sent: '.$log->fresh()->error], 422);
+    }
+
+    /** A value of the address; a list (?search[]=x) is not one. */
+    private static function text(Request $request, string $key): string
+    {
+        return is_string($value = $request->query($key)) ? trim($value) : '';
     }
 
     /** The organisations managed (the one worked in, when chosen); super-admins also the platform's own messages. */
@@ -98,9 +113,11 @@ class LogController extends Controller
             ->when(NotificationAccess::isPlatformAdmin($user) && ! $working, fn ($q) => $q->orWhereNull('organisation_id')));
     }
 
-    private function row(NotificationLog $log): array
+    /** @param array<string, string|null> $off see Resender::refusal() */
+    private function row(NotificationLog $log, array &$off = []): array
     {
         $type = app(NotificationTypes::class)->get($log->type);
+        $refusal = Resender::refusal($log, $off);
 
         return [
             'uid' => $log->uid,
@@ -115,7 +132,9 @@ class LogController extends Controller
             'status_tone' => self::TONES[$log->status] ?? 'secondary',
             'error' => $log->error,
             'attempts' => $log->attempts,
-            'can_resend' => Resender::canResend($log) ? '1' : '0',
+            'can_resend' => $refusal === null ? '1' : '0',
+            // Shown instead of the button.
+            'resend_note' => $log->status === NotificationLog::STATUS_FAILED ? $refusal : null,
             'when' => (\Iquesters\Foundation\Support\LocalTime::show($log->sent_at ?? $log->created_at, 'datetime') ?: null),
         ];
     }

@@ -2,6 +2,7 @@
 
 namespace Iquesters\Notifications\Jobs;
 
+use Iquesters\Foundation\Support\Deploying;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -13,9 +14,9 @@ use Iquesters\Foundation\Support\ConfProvider;
 use Iquesters\Notifications\Enums\Module;
 use Iquesters\Notifications\Models\NotificationChannel;
 use Iquesters\Notifications\Models\NotificationLog;
-use Iquesters\Notifications\Support\NotificationTypes;
 use Iquesters\Notifications\Support\OrganisationMailer;
 use Iquesters\Notifications\Support\Renderer;
+use Iquesters\Notifications\Support\SendingRules;
 use Iquesters\Notifications\Support\Templates;
 use Iquesters\Notifications\Support\WhatsApp;
 use Iquesters\Organisation\Models\Organisation;
@@ -41,17 +42,19 @@ class SendNotification implements ShouldQueue
         if (! $log || $log->status === NotificationLog::STATUS_SENT) {
             return;
         }
-        $log->increment('attempts');
         // WhatsApp has one template for all (Support\WhatsApp): its wording is the type's.
         $template = $log->channel === 'whatsapp' ? ['active' => true] : Templates::effective($log->type, $log->channel, $log->organisation_id);
-        $required = (bool) (app(NotificationTypes::class)->get($log->type)['required'] ?? false);
-        if (! $template || (! $template['active'] && ! $required)) {
-            $log->update(['status' => NotificationLog::STATUS_SKIPPED, 'error' => 'No active template when sending.']);
+        // Asked again: a switch may have changed, or the account gone, while it waited. One tried
+        // before stays failed, so "Send again" works once it is switched on.
+        if ($stopped = $template ? SendingRules::stopped($log) : 'No template.') {
+            $log->update(['status' => $log->attempts > 0 ? NotificationLog::STATUS_FAILED : NotificationLog::STATUS_SKIPPED, 'error' => $stopped]);
 
             return;
         }
+        $log->increment('attempts');
         try {
-            $this->deliver($log, $template);
+            // Cut off by a new version going live, it could go out twice.
+            Deploying::work('messages being sent', fn () => $this->deliver($log, $template));
         } catch (\Throwable $e) {
             // Through a real queue: its worker tries again later (failed() records the last error).
             // After the page answers the job runs on the "sync" connection, which never retries: handled here.
@@ -64,6 +67,9 @@ class SendNotification implements ShouldQueue
             // admin can press "Send again" in Sent messages.
             while ($log->attempts < $this->tries) {
                 sleep(self::retryPauseSeconds($log->attempts));
+                if (SendingRules::stopped($log)) {
+                    break;
+                }
                 $log->increment('attempts');
                 try {
                     $this->deliver($log, $template);
@@ -123,7 +129,8 @@ class SendNotification implements ShouldQueue
             }
         });
 
-        $log->update(['status' => NotificationLog::STATUS_SENT, 'subject' => self::subject($template, (array) $log->variables), 'sent_at' => now(), 'error' => null]);
+        // Cut to its column: an error here, after the email has gone, would send it again.
+        $log->update(['status' => NotificationLog::STATUS_SENT, 'subject' => mb_substr(self::subject($template, (array) $log->variables), 0, 255), 'sent_at' => now(), 'error' => null]);
     }
 
     public static function subject(array $template, array $values): string

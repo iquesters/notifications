@@ -5,13 +5,13 @@ namespace Iquesters\Notifications;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Notifications\Enums\Module;
 use Iquesters\Notifications\Jobs\SendNotification;
 use Iquesters\Notifications\Models\NotificationLog;
 use Iquesters\Notifications\Support\NotificationTypes;
-use Iquesters\Notifications\Support\OrganisationChannels;
+use Iquesters\Notifications\Support\SendingRules;
 use Iquesters\Notifications\Support\Templates;
 use Iquesters\Notifications\Support\WhatsApp;
 
@@ -29,12 +29,14 @@ use Iquesters\Notifications\Support\WhatsApp;
  */
 class Notifications
 {
+    use Loggable;
+
     public static function send(string $type, Model|int|null $organisation, array $recipient, array $variables = [], ?Model $ref = null): void
     {
         try {
             $types = app(NotificationTypes::class);
             if (! $types->has($type)) {
-                Log::warning("Notification type {$type} is not registered: nothing sent.");
+                static::logWarning("Notification type {$type} is not registered: nothing sent.");
 
                 return;
             }
@@ -44,21 +46,16 @@ class Notifications
             foreach (array_keys($types->get($type)['defaults']) as $channel) {
                 $address = trim((string) ($recipient[$channel === 'email' ? 'email' : 'phone'] ?? ''));
                 $template = Templates::effective($type, $channel, $organisationId);
-                $required = (bool) $types->get($type)['required'];
                 $skip = match (true) {
                     $address === '' => 'No '.($channel === 'email' ? 'email address' : 'number').'.',
                     ! $template => 'No template.',
-                    ! $template['active'] && ! $required => 'This message is switched off.',
-                    // The organisation switched emails off (its Notifications page).
-                    $channel === 'email' && ! $required && ! OrganisationChannels::emailOn($organisationId) => 'Emails are switched off for this organisation.',
-                    ! $conf->send_enabled && ! $required => 'Sending is turned off.',
-                    default => null,
+                    default => SendingRules::off($type, $channel, $organisationId),
                 };
                 $log = NotificationLog::create([
                     'organisation_id' => $organisationId,
                     'type' => $type,
                     'channel' => $channel,
-                    'recipient' => $address !== '' ? mb_strtolower($address) : '—',
+                    'recipient' => $address !== '' ? mb_strtolower($address) : NotificationLog::NO_ADDRESS,
                     'recipient_name' => $recipient['name'] ?? null,
                     'user_id' => $recipient['user_id'] ?? null,
                     'ref_type' => $ref ? $ref->getMorphClass() : null,
@@ -76,7 +73,7 @@ class Notifications
                 self::whatsApp($type, $organisationId, $recipient, $variables, $ref, $conf);
             }
         } catch (\Throwable $e) {
-            Log::error('Notification '.$type.' not sent: '.$e->getMessage());
+            static::logError('Notification '.$type.' not sent: '.$e->getMessage());
         }
     }
 
@@ -127,21 +124,12 @@ class Notifications
     private static function whatsApp(string $type, ?int $organisationId, array $recipient, array $variables, ?Model $ref, $conf): void
     {
         $number = WhatsApp::number($recipient['phone'] ?? null);
-        // Switched off on the Templates page: the message, whichever way it goes (there is one
-        // row for it, its email's).
-        $off = ! app(NotificationTypes::class)->get($type)['required']
-            && (Templates::effective($type, 'email', $organisationId)['active'] ?? true) === false;
-        $skip = match (true) {
-            $number === '' => 'No WhatsApp number.',
-            $off => 'This message is switched off.',
-            ! $conf->send_enabled => 'Sending is turned off.',
-            default => null,
-        };
+        $skip = $number === '' ? 'No WhatsApp number.' : SendingRules::off($type, 'whatsapp', $organisationId);
         $log = NotificationLog::create([
             'organisation_id' => $organisationId,
             'type' => $type,
             'channel' => 'whatsapp',
-            'recipient' => $number !== '' ? $number : '—',
+            'recipient' => $number !== '' ? $number : NotificationLog::NO_ADDRESS,
             'recipient_name' => $recipient['name'] ?? null,
             'user_id' => $recipient['user_id'] ?? null,
             'ref_type' => $ref ? $ref->getMorphClass() : null,

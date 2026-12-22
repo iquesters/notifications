@@ -153,7 +153,7 @@ class WhatsApp
         $log->update(['status' => NotificationLog::STATUS_SENT, 'subject' => mb_substr($parameters[2], 0, 255), 'sent_at' => now(), 'error' => null]);
     }
 
-    /** WhatsApp messages sent for an organisation (null: the app's own) in a period, e.g. to charge for them. */
+    /** WhatsApp messages sent for an organisation (null: the app's own) in a period, e.g. to charge for them. Messages older than message_keep_days are deleted, so count before then. */
     public static function sentCount(?int $organisationId, \DateTimeInterface $from, \DateTimeInterface $to): int
     {
         return NotificationLog::query()

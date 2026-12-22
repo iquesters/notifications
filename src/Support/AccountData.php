@@ -4,6 +4,7 @@ namespace Iquesters\Notifications\Support;
 
 use Iquesters\Foundation\Support\AccountLifecycle;
 use Iquesters\Notifications\Models\NotificationLog;
+use Iquesters\Notifications\Models\NotificationLogMeta;
 
 /**
  * This module's part when someone deletes their account or merges two (foundation
@@ -21,10 +22,12 @@ final class AccountData
             return;
         }
         AccountLifecycle::eraser('notifications', function (int $userId) {
-            NotificationLog::query()->where('user_id', $userId)->update([
-                'recipient' => '—',
+            $logs = NotificationLog::query()->where('user_id', $userId);
+            // Their variables (name, links…): rows of notification_log_metas.
+            NotificationLogMeta::query()->whereIn('ref_parent', (clone $logs)->select('id'))->delete();
+            $logs->update([
+                'recipient' => NotificationLog::NO_ADDRESS,
                 'recipient_name' => null,
-                'variables' => null,
                 'subject' => null,
                 'error' => null,
             ]);

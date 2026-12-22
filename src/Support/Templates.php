@@ -2,6 +2,7 @@
 
 namespace Iquesters\Notifications\Support;
 
+use Iquesters\Foundation\Support\Author;
 use Illuminate\Support\Facades\Schema;
 use Iquesters\Notifications\Models\NotificationTemplate;
 
@@ -23,9 +24,12 @@ class Templates
                 $row = NotificationTemplate::query()->whereNull('organisation_id')->where('type', $key)->where('channel', $channel)->first();
                 $values = ['subject' => $default['subject'] ?? null, 'body' => (string) ($default['body'] ?? '')];
                 if (! $row) {
-                    NotificationTemplate::create($values + ['organisation_id' => null, 'type' => $key, 'channel' => $channel, 'active' => true]);
+                    NotificationTemplate::create($values + ['organisation_id' => null, 'type' => $key, 'channel' => $channel, 'active' => true] + Author::system());
                 } elseif (! $row->customised) {
-                    $row->update($values);
+                    $row->fill($values);
+                    if ($row->isDirty()) {
+                        $row->fill(['updated_by' => Author::SYSTEM])->save();
+                    }
                 }
             }
         }
@@ -77,7 +81,7 @@ class Templates
                 NotificationTemplate::create([
                     'organisation_id' => $organisationId, 'type' => $default->type, 'channel' => $default->channel,
                     'subject' => $default->subject, 'body' => $default->body, 'active' => true, 'customised' => false,
-                ]);
+                ] + Author::system());
             }
         }
     }

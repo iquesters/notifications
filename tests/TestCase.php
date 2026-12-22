@@ -24,6 +24,8 @@ use Spatie\Permission\PermissionServiceProvider;
 use Symfony\Component\Mime\Email;
 use Iquesters\Foundation\Support\Uid;
 
+use function Orchestra\Testbench\load_migration_paths;
+
 #[WithMigration]
 abstract class TestCase extends Orchestra
 {
@@ -78,9 +80,10 @@ abstract class TestCase extends Orchestra
         $app['config']->set('mail.from', ['address' => 'noreply@example.test', 'name' => 'The app']);
     }
 
+    /** Only says where they are: the tables are built once a run, and each test's changes are undone (loadMigrationsFrom() rebuilt them for every test). */
     protected function defineDatabaseMigrations(): void
     {
-        $this->loadMigrationsFrom(__DIR__.'/database/migrations');
+        load_migration_paths($this->app, __DIR__.'/database/migrations');
     }
 
     /** @return Email[] the emails sent so far */

@@ -2,6 +2,8 @@
 
 namespace Iquesters\Notifications\Support;
 
+use Iquesters\Foundation\Activity\ActivityLog;
+use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Notifications\Models\NotificationChannel;
 use Iquesters\Notifications\Models\NotificationTemplate;
 
@@ -16,6 +18,8 @@ use Iquesters\Notifications\Models\NotificationTemplate;
  */
 class OrganisationChannels
 {
+    use Loggable;
+
     /** The channels shown, in order; mobile is not built yet. */
     public const CHANNELS = ['email', 'whatsapp', 'mobile'];
 
@@ -86,6 +90,7 @@ class OrganisationChannels
     {
         Templates::ensureFor($organisationId);
         $sendBy = array_map('strval', (array) ($input['send_by'] ?? []));
+        $before = self::switchesOn($organisationId);
 
         $email = NotificationChannel::for($organisationId, 'email') ?? new NotificationChannel(['organisation_id' => $organisationId, 'channel' => 'email', 'active' => true, 'created_by' => $userId]);
         $email->fill(['settings' => ['off' => ! in_array('email', $sendBy, true)] + (array) $email->settings, 'updated_by' => $userId])->save();
@@ -105,5 +110,26 @@ class OrganisationChannels
             'settings' => ['types' => $whatsAppTypes] + (array) $whatsApp->settings,
             'updated_by' => $userId,
         ])->save();
+
+        // One entry for the page, with the names of the switches changed.
+        $after = self::switchesOn($organisationId);
+        if ($changed = [...array_diff($before, $after), ...array_diff($after, $before)]) {
+            ActivityLog::record('notifications.channels_changed', $email, ['count' => count($changed), 'settings' => $changed], $organisationId, $userId);
+            static::logInfo('Notification settings changed', ['organisation_id' => $organisationId, 'settings' => $changed, 'by' => $userId]);
+        }
+    }
+
+    /** @return string[] the switches that are on now: "email", "whatsapp", "payment.rejected by email" */
+    private static function switchesOn(int $organisationId): array
+    {
+        $emails = NotificationTemplate::query()->where('organisation_id', $organisationId)->where('channel', 'email')
+            ->where('active', true)->whereIn('type', array_keys(self::types()))->pluck('type')->all();
+
+        return [
+            ...(self::emailOn($organisationId) ? ['email'] : []),
+            ...(self::whatsAppOn($organisationId) ? ['whatsapp'] : []),
+            ...array_map(fn (string $type) => "{$type} by email", $emails),
+            ...array_map(fn (string $type) => "{$type} by whatsapp", self::whatsAppTypes($organisationId)),
+        ];
     }
 }
