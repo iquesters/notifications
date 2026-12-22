@@ -56,8 +56,12 @@ When it happens:
 | `send_enabled` | `true` | Off: nothing is sent (logged as skipped), e.g. on a test copy |
 | `use_queue` | `false` | Send through a queue (needs a worker; retries). Off: sent right after the page answers |
 | `queue` | `default` | The queue the messages go through (with `use_queue`) |
-| `tries` | `3` | Attempts before a message is marked failed: without a queue, tried again in the same send (5 s, then 15 s later); with `use_queue`, by the worker with back-off. A failed message can be sent again from *Sent messages* |
+| `tries` | `3` | Attempts before a message is marked failed: without a queue, tried again in the same send (5 s, then 15 s later); with `use_queue`, by the worker with back-off. A failed message can be sent again from *Sent messages*, unless it is switched off now |
 | `logo_shows_name` | `false` | The app's logo already shows its name (a wordmark): the app's own emails, e.g. a sign-in code, show the logo alone instead of the logo and the name. An organisation's emails always show its name |
+| `alert_emails` | empty | Who is emailed when something breaks (an error, a stopped queue worker…): addresses with commas between them. Empty: nobody |
+| `alert_repeat_minutes` | `60` | The same problem is emailed again only after this many minutes (5 to 1440) |
+| `worker_late_minutes` | `15` | The queue worker counts as stopped (an alert) once a small job has waited this many minutes (5 to 1440). It is checked every 5 minutes |
+| `message_keep_days` | `180` | Sent messages are deleted after this many days (0 to 36500; 0: never), daily by `notifications:prune`. One still waiting to be sent stays |
 | `whatsapp_enabled` | `false` | WhatsApp too, from one platform number, for the messages each organisation switches on. Off: email only |
 | `whatsapp_phone_number_id` | empty | Meta WhatsApp Manager, API setup: *Phone number ID* |
 | `whatsapp_access_token` | empty | A permanent token (a system user's) of the WhatsApp Business account; stored encrypted |
@@ -97,5 +101,11 @@ Each WhatsApp message costs money, so each organisation chooses which messages g
 To start: email on for every message (as before), WhatsApp off for every message. A message's email switch is the same as *Send this message* on its template. Emails switched off as a whole: logged as skipped (*Emails are switched off for this organisation.*); a required message (e.g. a sign-in code) still goes. Kept in `notification_channels` (email: setting `off`; whatsapp: `active`, setting `types`) and the templates' `active`; no new tables.
 
 Send to `['phone' => …]` in the recipient (a number without its country code gets the app's default one, with iquesters/user-management). No number: logged as skipped. An organisation that switched a message off gets no WhatsApp for it either. Every WhatsApp message is logged (channel `whatsapp`) with its organisation, so it can be counted per organisation, e.g. to charge for it later: `Support\WhatsApp::sentCount($organisationId, $from, $to)`.
+
+## Docs
+
+- [Using notifications](docs/user/notifications.md)
+- [Messages for developers](docs/developer/messages.md)
+- [Alerts for developers](docs/developer/alerts.md)
 
 See `NOTIFICATIONS-SPEC.md` in the platform repo for the plan (WhatsApp, per-organisation SMTP, in-app).

@@ -5,6 +5,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (22 Dec): updating the database
+- **The conversion of message variables can run again after it stopped halfway** (`php artisan migrate`), and so can undoing it: nothing is lost and nothing is there twice.
+
+### Added (22 Dec): a new version cuts nothing off
+- The worker finishes the message it is sending before a new version replaces it, so it shouldn't go out twice; its waiting while the database changes is no alert.
+
+### Added (22 Dec): when the worker counts as stopped is a setting
+- **`worker_late_minutes`** (*Modules > Settings > notifications*; 15 by default, 5 to 1440), instead of a fixed 15 minutes.
+
+### Added (22 Dec): old sent messages are deleted
+- **Setting `message_keep_days`** (*Modules > Settings > notifications*; 180 by default, 0: never): `notifications:prune` deletes older messages and their values every day at 03:50 (`--dry-run` only counts). The days count from when it was sent, else made. One still waiting to be sent stays. The log line has only how many. `WhatsApp::sentCount()` counts only the messages still there.
+
+### Changed (22 Dec): "Send again" follows the switches
+- **Refused, with the reason, while sending, the channel (WhatsApp on the platform, the organisation's channel) or the message is switched off**, and for a message whose address went with a deleted account. The list and the details show no button then.
+- **Asked again just before every send** (`Support\SendingRules`, one place for these rules): a message switched off while it waited is skipped, not sent. One tried before stays *Failed*, so it can be sent again later.
+
+### Fixed (22 Dec): error alerts
+- **An error alert names the page as its route does (`/reset/{token}`)**, not its real address: that could hold a secret link.
+
+### Added (22 Dec): docs and more tests
+- **Docs**: using notifications (`docs/user/notifications.md`), messages and alerts for developers (`docs/developer`).
+- **Tests** for who may see and change what across organisations, sending that is off, rolled back or fails, wrong input, and the alert command.
+
+### Fixed (22 Dec)
+- **An email with a very long subject was sent up to three times and shown as *Failed***: its subject didn't fit the log (255 letters), and that error counted as a failed send. The log now keeps the first 255.
+- **A wrong address or form no longer gives an error page**: `?search[]=x` on the lists is ignored, and a wrong value for a message's switches is refused (422).
+
+### Changed (22 Dec): 0 = the system (team rule)
+- **`created_by` / `updated_by` are a user's id, `0` for the system (a seeder, a job, a visitor not signed in), and empty only when our code forgot to say who**, so a mistake can be found (foundation `Support\Author`). Migration `2026_12_22_000009_notifications_authors_zero_is_system`: the columns are nullable with no default and no foreign key to users, and the rows that were empty, which meant the system, become 0.
+
+### Added (22 Dec): who changed what (activity log)
+- **Changes by an admin are in the activity log** (foundation `ActivityLog`), with the organisation, and one info line in the log: a message's wording changed, a message switched on or off, put back to its default; an organisation's email settings and its switches per message (one entry for a save, with the names of what changed); a failed message sent again. Never a value of a setting, a message's text or who it went to. A save that changes nothing makes no entry.
+
+### Added (22 Dec): alert emails
+- **Ready for more ways to send alerts** (`Alerts\AlertChannel`): every alert has a priority (**P0**, now: the queue worker stopped; **P1**, today: a paid membership or a backup failed; **P2**, soon: a page or job failed), shown in the subject, and each channel says from which priority on it wants them. Email gets all and is the only one today; Discord, WhatsApp or another is one class and one line (`Alerts::channel()`). A channel that fails is logged and the others still send. `notifications:alert` has `--priority`.
+- **An email when something breaks** (`Support\Alerts`), to the addresses in the new setting `alert_emails` (*Modules > Settings > notifications*, super admins; empty: nobody). An error in the app or in a job, and a queue worker that stopped (`notifications:check-worker`, every 5 minutes), raise one by themselves; a module raises its own with `Alerts::raise()`, a script with `php artisan notifications:alert`. The same problem is emailed once every `alert_repeat_minutes` (60). Sent at once, not through the queue. The email says where it happened, not the error's own words, which can hold personal details.
+
+### Added (22 Dec)
+- **Its tables are registered as entities** (NotificationsSeeder): whose record it is, which fields are personal (masked in the activity log, in a person's export), what each belongs to. The generic entity API may only read them, and only platform admins; nothing changes for the module's own pages. Run `notifications:seed`.
+
+### Changed (22 Dec): no JSON in sent messages (team rule)
+- **A message's variables are metas** (migration `2026_12_22_000001_notification_variables_to_metas`): `notification_logs.variables` → `notification_log_metas`, one row a variable (each kind of message has other variables). `$log->variables` reads and writes them as before; values come back as text. Deleting an account removes those rows. Every message is converted; `down()` puts the JSON back (checked on a copy of a database: same values).
+
 ### Fixed (review, 21 Dec)
 - **Deleting an account leaves nothing personal in Sent messages** (`Support\AccountData`): the subject as sent (filled in with their name, or the WhatsApp text) and the error (a mail server's answer often names the address) are cleared too. The message's type, time and status stay.
 - **A message switched off on the Templates page doesn't go by WhatsApp either**: it is logged as skipped (*This message is switched off.*), as its email is.

@@ -2,9 +2,17 @@
 
 namespace Iquesters\Notifications;
 
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Iquesters\Foundation\Activity\ActivityLog;
+use Iquesters\Notifications\Alerts\EmailAlerts;
 use Iquesters\Foundation\Support\Uid;
 use Iquesters\Foundation\System\Providers\BaseServiceProvider;
+use Iquesters\Notifications\Console\CheckWorker;
+use Iquesters\Notifications\Console\PruneMessages;
+use Iquesters\Notifications\Console\RaiseAlert;
 use Iquesters\Notifications\Support\AccountData;
+use Iquesters\Notifications\Support\Alerts;
 use Iquesters\Notifications\Support\NotificationTypes;
 
 class NotificationsServiceProvider extends BaseServiceProvider
@@ -29,5 +37,42 @@ class NotificationsServiceProvider extends BaseServiceProvider
 
         // Deleting or merging accounts (foundation AccountLifecycle): Sent messages kept without the address, or moved.
         AccountData::register();
+
+        // How alerts go out (Support\Alerts); another way is one more line like this.
+        Alerts::channel(new EmailAlerts);
+
+        // Its actions in the activity log, in words (foundation ActivityLog).
+        ActivityLog::actions('notifications', [
+            'template_changed' => 'Changed the wording of a message',
+            'template_switched' => 'Switched a message on or off',
+            'template_reset' => 'Put a message back to its default wording',
+            'email_settings_changed' => 'Changed the email settings of an organisation',
+            'channels_changed' => 'Changed which messages an organisation sends, and how',
+            'message_resent' => 'Sent a message again',
+        ]);
+
+        $this->registerAlerts();
+
+        // Sent messages older than message_keep_days go.
+        if ($this->app->runningInConsole()) {
+            $this->commands([PruneMessages::class]);
+        }
+        $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => $schedule->command('notifications:prune')->dailyAt('03:50')->withoutOverlapping()->onOneServer());
+    }
+
+    /** Emails to the people in alert_emails: the app's errors, and a stopped queue worker. */
+    private function registerAlerts(): void
+    {
+        $this->callAfterResolving(ExceptionHandler::class, function ($handler) {
+            if (method_exists($handler, 'reportable')) {
+                $handler->reportable(function (\Throwable $e) {
+                    Alerts::error($e);
+                });
+            }
+        });
+        if ($this->app->runningInConsole()) {
+            $this->commands([CheckWorker::class, RaiseAlert::class]);
+        }
+        $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => $schedule->command('notifications:check-worker')->everyFiveMinutes()->withoutOverlapping()->onOneServer());
     }
 }

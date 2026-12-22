@@ -7,7 +7,9 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\View\View;
+use Iquesters\Foundation\Activity\ActivityLog;
 use Iquesters\Foundation\System\Http\ApiResponse;
+use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Notifications\Jobs\SendNotification;
 use Iquesters\Notifications\Models\NotificationTemplate;
 use Iquesters\Notifications\Support\NotificationAccess;
@@ -22,6 +24,8 @@ use Iquesters\Notifications\Support\Templates;
  */
 class TemplateController extends Controller
 {
+    use Loggable;
+
     public function data(Request $request): JsonResponse
     {
         $organisationId = NotificationAccess::workingOrganisationId($request->user());
@@ -33,8 +37,8 @@ class TemplateController extends Controller
             ->get()
             // An organisation's list: its own messages; the platform's (super-admins): all, app messages too.
             ->filter(fn (NotificationTemplate $t) => $types->has($t->type) && ($organisationId === null || ! $types->get($t->type)['platform']))
-            ->when(trim((string) $request->query('search', '')) !== '', function ($rows) use ($request, $types) {
-                $q = mb_strtolower(trim((string) $request->query('search')));
+            ->when(self::text($request, 'search') !== '', function ($rows) use ($request, $types) {
+                $q = mb_strtolower(self::text($request, 'search'));
 
                 return $rows->filter(fn ($t) => str_contains(mb_strtolower($types->get($t->type)['label'].' '.$t->type.' '.$t->subject), $q));
             })
@@ -42,7 +46,7 @@ class TemplateController extends Controller
             ->values();
         // A column header sorts by what the column shows; ?sort=module,-label sorts by several (Shift-click).
         $sorts = [];
-        foreach (array_filter(explode(',', (string) $request->query('sort', ''))) as $sort) {
+        foreach (array_filter(explode(',', self::text($request, 'sort'))) as $sort) {
             $key = ltrim($sort, '-');
             if (in_array($key, ['label', 'module', 'channel', 'subject', 'wording', 'status_label'], true)) {
                 $sorts[] = [fn (array $row) => mb_strtolower((string) ($row[$key] ?? '')), str_starts_with($sort, '-') ? 'desc' : 'asc'];
@@ -79,6 +83,11 @@ class TemplateController extends Controller
             'customised' => true,
             'updated_by' => $request->user()->id,
         ]);
+        $wording = array_values(array_filter(['subject', 'body'], fn (string $field) => $template->wasChanged($field)));
+        $switched = $template->wasChanged('active') ? ['old.active' => ! $template->active, 'new.active' => $template->active] : [];
+        if ($wording || $switched) {
+            $this->changed($wording ? 'template_changed' : 'template_switched', $template, ($wording ? ['changed' => $wording] : []) + $switched);
+        }
 
         return response()->json(['success' => true, 'message' => 'Wording saved.', 'data' => $this->row($template->fresh())]);
     }
@@ -137,8 +146,25 @@ class TemplateController extends Controller
             $values = ['subject' => $values['subject'] ?? null, 'body' => (string) ($values['body'] ?? '')];
         }
         $template->update($values + ['customised' => false, 'updated_by' => $request->user()->id]);
+        if ($template->wasChanged(['subject', 'body', 'customised'])) {
+            $this->changed('template_reset', $template);
+        }
 
         return response()->json(['success' => true, 'message' => 'The default wording is used again.', 'data' => $this->row($template->fresh())]);
+    }
+
+    /** In the activity log and the log: which message, and what of it. Never its text. */
+    private function changed(string $action, NotificationTemplate $template, array $details = []): void
+    {
+        $details = ['message' => $template->type, 'channel' => $template->channel] + $details;
+        ActivityLog::record("notifications.{$action}", $template, $details);
+        static::logInfo(ActivityLog::text("notifications.{$action}"), ['template' => $template->uid, 'organisation_id' => $template->organisation_id, 'by' => auth()->id()] + $details);
+    }
+
+    /** A value of the address; a list (?search[]=x) is not one. */
+    private static function text(Request $request, string $key): string
+    {
+        return is_string($value = $request->query($key)) ? trim($value) : '';
     }
 
     private function find(Request $request, string $uid): NotificationTemplate

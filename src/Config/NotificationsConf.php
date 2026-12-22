@@ -4,6 +4,7 @@ namespace Iquesters\Notifications\Config;
 
 use Iquesters\Foundation\Support\BaseConf;
 use Iquesters\Notifications\Enums\Module;
+use Iquesters\Notifications\Support\Alerts;
 
 /** Notification settings (app-wide; each organisation's are in notification_channels). */
 class NotificationsConf extends BaseConf
@@ -61,6 +62,24 @@ class NotificationsConf extends BaseConf
     /** The Graph API version, e.g. v23.0. */
     protected string $whatsapp_graph_version;
 
+    /**
+     * Who is emailed when something breaks (an error, a stopped queue worker, a paid
+     * membership that wasn't created): addresses with commas between them. Empty: nobody.
+     */
+    protected string $alert_emails;
+
+    /** The same problem is emailed again only after this many minutes. */
+    protected int $alert_repeat_minutes;
+
+    /** The queue worker counts as stopped (an alert) once a small job has waited this many minutes. */
+    protected int $worker_late_minutes;
+
+    /**
+     * Sent messages are deleted after this many days (notifications:prune, daily). One still
+     * waiting to be sent stays. 0: kept.
+     */
+    protected int $message_keep_days;
+
     protected function prepareDefault(BaseConf $default_values)
     {
         $default_values->send_enabled = true;
@@ -77,6 +96,10 @@ class NotificationsConf extends BaseConf
         $default_values->whatsapp_template = 'notification_update';
         $default_values->whatsapp_language = 'en';
         $default_values->whatsapp_graph_version = 'v23.0';
+        $default_values->alert_emails = '';
+        $default_values->alert_repeat_minutes = 60;
+        $default_values->worker_late_minutes = 15;
+        $default_values->message_keep_days = 180;
     }
 
     protected function rules(): array
@@ -95,6 +118,10 @@ class NotificationsConf extends BaseConf
             'whatsapp_template' => 'nullable|string|max:512',
             'whatsapp_language' => 'string|max:16',
             'whatsapp_graph_version' => 'string|max:16',
+            'alert_emails' => ['nullable', 'string', 'max:1000', Alerts::rule()],
+            'alert_repeat_minutes' => 'integer|between:5,1440',
+            'worker_late_minutes' => 'integer|between:5,1440',
+            'message_keep_days' => 'integer|min:0|max:36500',
         ];
     }
 }

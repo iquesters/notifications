@@ -20,6 +20,6 @@
         <dd class="col-sm-9 text-danger">{{ $row['error'] }}</dd>
     @endif
 </dl>
-@if ($row['status'] === 'failed' && $row['can_resend'] !== '1')
-    <div class="small text-muted mt-2">This message held a one-time code, so it isn't kept and can't be sent again. The person can ask for a new code on the sign-in page.</div>
+@if ($row['resend_note'])
+    <div class="small text-muted mt-2">{{ $row['resend_note'] }}</div>
 @endif
