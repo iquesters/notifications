@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added (22 Dec): a new version cuts nothing off
-- A message being sent is finished first, so it can't go out twice; the worker's waiting then is no alert.
+- The worker finishes the message it is sending before a new version replaces it, so it shouldn't go out twice; its waiting while the database changes is no alert.
 
 ### Added (22 Dec): when the worker counts as stopped is a setting
 - **`worker_late_minutes`** (*Modules > Settings > notifications*; 15 by default, 5 to 1440), instead of a fixed 15 minutes.

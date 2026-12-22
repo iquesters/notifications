@@ -2,7 +2,6 @@
 
 namespace Iquesters\Notifications\Jobs;
 
-use Iquesters\Foundation\Support\Deploying;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -53,8 +52,8 @@ class SendNotification implements ShouldQueue
         }
         $log->increment('attempts');
         try {
-            // Cut off by a new version going live, it could go out twice.
-            Deploying::work('messages being sent', fn () => $this->deliver($log, $template));
+            // A new version going live lets this finish (the worker ends after its job): cut off, it could go out twice.
+            $this->deliver($log, $template);
         } catch (\Throwable $e) {
             // Through a real queue: its worker tries again later (failed() records the last error).
             // After the page answers the job runs on the "sync" connection, which never retries: handled here.
