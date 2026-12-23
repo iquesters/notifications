@@ -12,13 +12,6 @@
                     <h5 class="fs-6 mb-1">Notifications of {{ $organisation->name }}</h5>
                     <p class="text-muted small mb-0">What people get from this organisation (registration, payment, membership), and how: by email, by WhatsApp, and soon on their phones.</p>
                 </div>
-                @if ($organisations->count() > 1)
-                    <select class="form-select form-select-sm w-auto" aria-label="Organisation" onchange="if (this.value) window.location = this.value">
-                        @foreach ($organisations as $org)
-                            <option value="{{ route('notifications.settings.edit', $org->uid) }}" @selected($org->uid === $organisation->uid)>{{ $org->name }}</option>
-                        @endforeach
-                    </select>
-                @endif
             </div>
 
             @include('userinterface::components.form', [

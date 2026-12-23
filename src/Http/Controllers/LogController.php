@@ -4,11 +4,12 @@ namespace Iquesters\Notifications\Http\Controllers;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Iquesters\Foundation\Activity\ActivityLog;
+use Iquesters\Foundation\Support\LocalTime;
 use Iquesters\Foundation\System\Http\ApiResponse;
 use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Notifications\Models\NotificationLog;
@@ -106,11 +107,9 @@ class LogController extends Controller
     private function scoped(Request $request): Builder
     {
         $user = $request->user();
-        $working = NotificationAccess::workingOrganisationId($user);
-        $ids = $working ? [$working] : NotificationAccess::organisationIds($user);
 
-        return NotificationLog::query()->where(fn (Builder $q) => $q->whereIn('organisation_id', $ids)
-            ->when(NotificationAccess::isPlatformAdmin($user) && ! $working, fn ($q) => $q->orWhereNull('organisation_id')));
+        return NotificationLog::query()->where(fn (Builder $q) => $q->whereIn('organisation_id', NotificationAccess::shownOrganisationIds($user))
+            ->when(NotificationAccess::onPlatform($user), fn ($q) => $q->orWhereNull('organisation_id')));
     }
 
     /** @param array<string, string|null> $off see Resender::refusal() */
@@ -135,7 +134,7 @@ class LogController extends Controller
             'can_resend' => $refusal === null ? '1' : '0',
             // Shown instead of the button.
             'resend_note' => $log->status === NotificationLog::STATUS_FAILED ? $refusal : null,
-            'when' => (\Iquesters\Foundation\Support\LocalTime::show($log->sent_at ?? $log->created_at, 'datetime') ?: null),
+            'when' => (LocalTime::show($log->sent_at ?? $log->created_at, 'datetime') ?: null),
         ];
     }
 }

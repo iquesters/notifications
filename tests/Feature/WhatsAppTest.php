@@ -162,7 +162,7 @@ class WhatsAppTest extends TestCase
         $admin = $this->memberOf($organisation, 'admin');
 
         // Every message with Email / WhatsApp / Mobile; WhatsApp only where it has a line, Recommended marked, Mobile to come.
-        $this->actingAs($admin)->get('/notifications/settings/'.$organisation->uid)->assertOk()->assertSee('Notifications of TTV Alumni');
+        $this->actingAs($admin)->followingRedirects()->get('/notifications/settings/'.$organisation->uid)->assertOk()->assertSee('Notifications of TTV Alumni');
         $fields = collect(NotificationForms::channels()['fields'])->keyBy('id');
         $booked = collect($fields[OrganisationChannels::fieldId('event.registration.confirmed')]['options'])->keyBy('value');
         $rejected = collect($fields[OrganisationChannels::fieldId('payment.rejected')]['options'])->keyBy('value');

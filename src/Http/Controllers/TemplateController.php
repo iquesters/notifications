@@ -5,7 +5,6 @@ namespace Iquesters\Notifications\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\View\View;
 use Iquesters\Foundation\Activity\ActivityLog;
 use Iquesters\Foundation\System\Http\ApiResponse;
@@ -14,13 +13,15 @@ use Iquesters\Notifications\Jobs\SendNotification;
 use Iquesters\Notifications\Models\NotificationTemplate;
 use Iquesters\Notifications\Support\NotificationAccess;
 use Iquesters\Notifications\Support\NotificationTypes;
+use Iquesters\Notifications\Support\OrganisationMailer;
 use Iquesters\Notifications\Support\Renderer;
 use Iquesters\Notifications\Support\Templates;
+use Iquesters\Organisation\Models\Organisation;
 
 /**
  * Templates (generic table notification-template-table): the messages of the
- * installed modules for the organisation worked in (a super-admin without one:
- * the platform's defaults). Edit the wording, preview it, send a test, reset.
+ * installed modules for the organisation chosen in the header (none chosen: every one
+ * managed; a super-admin: the platform's defaults). Edit the wording, preview it, send a test, reset.
  */
 class TemplateController extends Controller
 {
@@ -28,21 +29,34 @@ class TemplateController extends Controller
 
     public function data(Request $request): JsonResponse
     {
-        $organisationId = NotificationAccess::workingOrganisationId($request->user());
-        Templates::ensureFor($organisationId);
+        // null: the platform's own wording.
+        $organisationIds = NotificationAccess::onPlatform($request->user()) ? [null] : NotificationAccess::shownOrganisationIds($request->user());
+        foreach ($organisationIds as $organisationId) {
+            Templates::ensureFor($organisationId);
+        }
+        $platform = $organisationIds === [null];
+        // More than one organisation: each line says whose it is.
+        $names = count($organisationIds) > 1 ? Organisation::query()->whereIn('id', $organisationIds)->pluck('name', 'id')->all() : [];
         $types = app(NotificationTypes::class);
         $rows = NotificationTemplate::query()
-            ->where('organisation_id', $organisationId)
+            ->when($platform, fn ($q) => $q->whereNull('organisation_id'), fn ($q) => $q->whereIn('organisation_id', $organisationIds))
             ->orderBy('type')->orderBy('channel')
             ->get()
             // An organisation's list: its own messages; the platform's (super-admins): all, app messages too.
-            ->filter(fn (NotificationTemplate $t) => $types->has($t->type) && ($organisationId === null || ! $types->get($t->type)['platform']))
+            ->filter(fn (NotificationTemplate $t) => $types->has($t->type) && ($platform || ! $types->get($t->type)['platform']))
             ->when(self::text($request, 'search') !== '', function ($rows) use ($request, $types) {
                 $q = mb_strtolower(self::text($request, 'search'));
 
                 return $rows->filter(fn ($t) => str_contains(mb_strtolower($types->get($t->type)['label'].' '.$t->type.' '.$t->subject), $q));
             })
-            ->map(fn (NotificationTemplate $t) => $this->row($t))
+            ->map(function (NotificationTemplate $t) use ($names) {
+                $row = $this->row($t);
+                if (isset($names[$t->organisation_id])) {
+                    $row['label'] .= ' ('.$names[$t->organisation_id].')';
+                }
+
+                return $row;
+            })
             ->values();
         // A column header sorts by what the column shows; ?sort=module,-label sorts by several (Shift-click).
         $sorts = [];
@@ -120,7 +134,7 @@ class TemplateController extends Controller
 
         try {
             // Through the account the real emails use (the organisation's own, or the app's).
-            [$mailer, $fromAddress] = \Iquesters\Notifications\Support\OrganisationMailer::for($template->organisation_id);
+            [$mailer, $fromAddress] = OrganisationMailer::for($template->organisation_id);
             $mailer->html(SendNotification::html($template->organisation_id, $content, $values), function ($message) use ($to, $subject, $fromName, $replyTo, $fromAddress) {
                 $message->to($to)->subject($subject)->from($fromAddress, $fromName);
                 if ($replyTo) {

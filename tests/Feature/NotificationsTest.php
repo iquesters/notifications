@@ -185,7 +185,7 @@ class NotificationsTest extends TestCase
         $settings = NotificationChannel::for($organisation->id, 'email');
         $this->assertSame(['s3cret', 'office@ttv.test'], [$settings->setting('smtp_password'), $settings->setting('from_address')]);
         $this->assertStringNotContainsString('s3cret', (string) DB::table('notification_channels')->value('settings'));
-        $this->actingAs($admin)->get('/notifications/settings/'.$organisation->uid)->assertOk()->assertDontSee('s3cret');
+        $this->actingAs($admin)->followingRedirects()->get('/notifications/settings/'.$organisation->uid)->assertOk()->assertDontSee('s3cret');
 
         // Its emails go through its account, from its address: here the account fails, which is recorded (nothing breaks).
         [, $from] = OrganisationMailer::for($organisation->id);
