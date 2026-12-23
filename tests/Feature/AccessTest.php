@@ -141,4 +141,36 @@ class AccessTest extends TestCase
         $this->assertSame(['Asha'], $this->names('?status[]=sent&search[]=x&sort[]=when'));
         $this->getJson('/notifications/templates/data?search[]=x&sort[]=label')->assertOk();
     }
+
+    public function test_the_page_follows_the_organisation_chosen_in_the_header(): void
+    {
+        [$a, $b] = [$this->makeOrganisation('First Club'), $this->makeOrganisation('Second Club')];
+        $admin = $this->memberOf($a, 'admin');
+        \Iquesters\Organisation\Support\OrganisationRoles::join($admin, $b, 'org-admin');
+        $this->actingAs($admin);
+
+        // None chosen: it asks, instead of opening the first one.
+        $this->get('/notifications/settings')->assertOk()->assertSee('Choose an organisation first')->assertDontSee('Notifications of');
+        // A link with the organisation in it chooses it; the page has no list of its own.
+        $this->get('/notifications/settings/'.$b->uid)->assertRedirect('/notifications/settings');
+        $this->assertSame($b->uid, session(\Iquesters\Organisation\Support\OrganisationContext::SESSION_KEY));
+        $this->get('/notifications/settings')->assertOk()->assertSee('Notifications of Second Club')->assertDontSee('aria-label="Organisation"', false);
+    }
+
+    public function test_with_all_organisations_the_lists_show_every_one_managed(): void
+    {
+        $this->log($this->mine, 'Asha');
+        $this->log($this->other, 'Bimal');
+        $admin = $this->memberOf($this->mine, 'admin');
+        OrganisationRoles::join($admin, $this->other, 'org-admin');
+
+        $this->actingAs($admin);
+        $this->assertEqualsCanonicalizing(['Asha', 'Bimal'], $this->names());
+        $labels = implode('|', array_column($this->getJson('/notifications/templates/data?length=100')->assertOk()->json('response_schema.data'), 'label'));
+        $this->assertStringContainsString('('.$this->mine->name.')', $labels);
+        $this->assertStringContainsString('('.$this->other->name.')', $labels);
+
+        $this->withSession([OrganisationContext::SESSION_KEY => $this->other->uid]);
+        $this->assertSame(['Bimal'], $this->names());
+    }
 }

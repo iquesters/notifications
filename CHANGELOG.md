@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed (23 Dec): the organisation chosen in the header
+- **Notification settings has no list of organisations any more:** it follows the one chosen at the top of the page, and asks to choose one when none is. The older address (`/notifications/settings/{uid}`) chooses that organisation and opens the page.
+- **With *All organisations*, the log and the wording list show every organisation you manage**, not only the first; each wording says whose it is.
+- Needs organisation 2.8.
+
 ### Fixed (22 Dec): updating the database
 - **The conversion of message variables can run again after it stopped halfway** (`php artisan migrate`), and so can undoing it: nothing is lost and nothing is there twice.
 

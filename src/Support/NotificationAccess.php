@@ -40,21 +40,22 @@ class NotificationAccess
     }
 
     /**
-     * The organisation the screens work on: the one chosen in the header, else
-     * the first one managed. A super-admin with no organisation chosen works on
-     * the platform's defaults (null).
+     * The organisations the lists show: the one chosen in the header, when the user manages it;
+     * else every one they manage ("All organisations").
+     *
+     * @return int[]
      */
-    public static function workingOrganisationId(?Authenticatable $user): ?int
+    public static function shownOrganisationIds(?Authenticatable $user): array
     {
         $ids = self::organisationIds($user);
         $context = app()->bound(OrganisationContext::class) ? app(OrganisationContext::class)->id($user) : null;
-        if ($context && in_array((int) $context, $ids, true)) {
-            return (int) $context;
-        }
-        if (self::isPlatformAdmin($user)) {
-            return null;
-        }
 
-        return $ids === [] ? null : (int) Organisation::query()->whereIn('id', $ids)->orderBy('name')->value('id');
+        return $context && in_array((int) $context, $ids, true) ? [(int) $context] : $ids;
+    }
+
+    /** A super-admin with no organisation chosen: works on the platform's own wording and messages too. */
+    public static function onPlatform(?Authenticatable $user): bool
+    {
+        return self::isPlatformAdmin($user) && ! app(OrganisationContext::class)->id($user);
     }
 }

@@ -15,27 +15,28 @@ use Iquesters\Notifications\Support\NotificationAccess;
 use Iquesters\Notifications\Support\NotificationForms;
 use Iquesters\Notifications\Support\OrganisationChannels;
 use Iquesters\Notifications\Support\OrganisationMailer;
+use Iquesters\Organisation\Http\Controllers\Concerns\FollowsHeaderOrganisation;
 use Iquesters\Organisation\Models\Organisation;
 
 /** An organisation's email settings (form notification-email-settings): who the emails come from, where replies go. */
 class SettingsController extends Controller
 {
-    use Loggable;
+    use FollowsHeaderOrganisation, Loggable;
 
-    /** The organisation worked in, else the first one managed. */
-    public function index(Request $request): RedirectResponse
+    /** The settings of the organisation chosen in the header. */
+    public function index(Request $request): View
     {
-        $id = NotificationAccess::workingOrganisationId($request->user())
-            ?? (NotificationAccess::organisationIds($request->user())[0] ?? null);
-        $organisation = $id ? Organisation::query()->find($id) : null;
-        abort_unless($organisation, 404, 'Create an organisation first.');
-
-        return redirect()->route('notifications.settings.edit', $organisation->uid);
+        return $this->forHeaderOrganisation($request, NotificationAccess::organisationIds($request->user()), 'Notification settings', fn (Organisation $o) => $this->page($o));
     }
 
-    public function edit(Request $request, string $uid): View
+    /** The older address, with the organisation in it. */
+    public function edit(Request $request, string $uid): View|RedirectResponse
     {
-        $organisation = $this->organisation($request, $uid);
+        return $this->openInHeader($request, $this->organisation($request, $uid), 'notifications.settings.index', fn (Organisation $o) => $this->page($o));
+    }
+
+    private function page(Organisation $organisation): View
+    {
         $email = NotificationChannel::for((int) $organisation->id, 'email');
 
         NotificationForms::syncChannels();
@@ -44,7 +45,6 @@ class SettingsController extends Controller
             'organisation' => $organisation,
             'channelsFormId' => NotificationForms::CHANNELS,
             'channels' => OrganisationChannels::values((int) $organisation->id),
-            'organisations' => Organisation::query()->whereIn('id', NotificationAccess::organisationIds($request->user()))->orderBy('name')->get(['uid', 'name']),
             'formId' => NotificationForms::EMAIL_SETTINGS,
             'testFormId' => NotificationForms::EMAIL_TEST,
             'lastTest' => $email?->tested_at ? ['at' => $email->tested_at, 'result' => $email->test_result] : null,
