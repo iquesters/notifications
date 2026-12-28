@@ -39,7 +39,7 @@ final class HookMessages
         }
         if ($message['everyone']) {
             if (! SendingRules::waitsForQueue($message)) {
-                SendToEveryoneJob::dispatch($message['key'], $subject, $data)->onQueue(self::everyoneQueue());
+                SendToEveryoneJob::dispatch($message['key'], $subject, $data)->onQueue(self::everyoneQueue())->afterCommit();
             }
 
             return;

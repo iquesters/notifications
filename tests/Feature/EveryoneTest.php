@@ -3,6 +3,7 @@
 namespace Iquesters\Notifications\Tests\Feature;
 
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Iquesters\Foundation\Support\ConfProvider;
@@ -81,6 +82,23 @@ class EveryoneTest extends TestCase
 
         Queue::assertNothingPushed();
         $this->assertSame([0, []], [NotificationLog::query()->count(), $this->sentEmails()]);
+    }
+
+    public function test_a_change_that_is_rolled_back_queues_nothing(): void
+    {
+        $this->openQueue();
+        Queue::fake();
+        try {
+            DB::transaction(function () {
+                $this->fire();
+                throw new \RuntimeException('The change was not saved');
+            });
+        } catch (\RuntimeException) {
+        }
+        Queue::assertNothingPushed();
+
+        DB::transaction(fn () => $this->fire());
+        Queue::assertPushed(SendToEveryoneJob::class, fn (SendToEveryoneJob $job) => $job->afterCommit === true);
     }
 
     public function test_closed_its_switches_are_greyed_out_and_stay_as_they_are(): void

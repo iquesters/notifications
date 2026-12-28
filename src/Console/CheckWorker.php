@@ -6,6 +6,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Iquesters\Foundation\Support\ConfProvider;
 use Iquesters\Foundation\Support\Deploying;
+use Iquesters\Foundation\Support\Messages;
 use Iquesters\Notifications\Alerts\AlertPriority;
 use Iquesters\Notifications\Enums\Module;
 use Iquesters\Notifications\Jobs\WorkerHeartbeat;
@@ -32,7 +33,8 @@ class CheckWorker extends Command
             return self::SUCCESS;
         }
 
-        $everyone = (bool) ConfProvider::from(Module::NOTIFICATIONS)->use_queue;
+        // Only where a module has such a message.
+        $everyone = ConfProvider::from(Module::NOTIFICATIONS)->use_queue && array_filter(Messages::all(), fn (array $message) => $message['everyone']);
         if (! $everyone) {
             Cache::forget(WorkerHeartbeat::WAITING_EVERYONE);
         }

@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Foundation\Support\Messages;
 use Iquesters\Notifications\Alerts\Alert;
 use Iquesters\Notifications\Alerts\AlertChannel;
 use Iquesters\Notifications\Alerts\AlertPriority;
@@ -131,6 +132,13 @@ class AlertsTest extends TestCase
         ConfProvider::from(Module::NOTIFICATIONS)->update(['use_queue' => true]);
         config(['queue.default' => 'database']);
         Queue::fake();
+
+        // No module has such a message: a worker without that queue is fine.
+        $this->artisan('notifications:check-worker')->assertSuccessful();
+        Queue::assertPushed(WorkerHeartbeat::class, 1);
+        Cache::forget(WorkerHeartbeat::WAITING);
+        Queue::fake();
+        Messages::declare('shop.closed', ['on' => 'shop.closed', 'everyone' => true, 'to' => fn () => [], 'label' => 'The shop is closed', 'email' => ['subject' => 'Closed', 'body' => 'Closed']]);
 
         $this->artisan('notifications:check-worker')->assertSuccessful();
         Queue::assertPushedOn('default-everyone', WorkerHeartbeat::class, fn (WorkerHeartbeat $job) => $job->waiting === WorkerHeartbeat::WAITING_EVERYONE);
