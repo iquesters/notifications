@@ -124,6 +124,30 @@ class AlertsTest extends TestCase
         $this->assertCount(1, $this->sentEmails());
     }
 
+    public function test_the_queue_of_messages_to_everyone_is_checked_too(): void
+    {
+        $this->alertsTo('asha@example.test');
+        ConfProvider::from(Module::NOTIFICATIONS)->update(['use_queue' => true]);
+        config(['queue.default' => 'database']);
+        Queue::fake();
+
+        $this->artisan('notifications:check-worker')->assertSuccessful();
+        Queue::assertPushedOn('default-everyone', WorkerHeartbeat::class, fn (WorkerHeartbeat $job) => $job->waiting === WorkerHeartbeat::WAITING_EVERYONE);
+        Queue::assertPushed(WorkerHeartbeat::class, 2);
+
+        // The worker listens to the app's own queue only.
+        (new WorkerHeartbeat)->handle();
+        $this->travel(16)->minutes();
+        $this->artisan('notifications:check-worker')->assertSuccessful();
+        $this->assertCount(1, $this->sentEmails());
+        $this->assertStringContainsString('default-everyone', $this->sentEmails()[0]->toString());
+
+        // Switched off: nothing waits there any more.
+        ConfProvider::from(Module::NOTIFICATIONS)->update(['use_queue' => false]);
+        $this->artisan('notifications:check-worker')->assertSuccessful();
+        $this->assertNull(Cache::get(WorkerHeartbeat::WAITING_EVERYONE));
+    }
+
     public function test_another_channel_gets_only_the_priorities_it_wants_and_one_failing_never_stops_the_others(): void
     {
         $this->alertsTo('asha@example.test');

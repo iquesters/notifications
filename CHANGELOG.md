@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A message can start switched off**, or on for chosen channels (`default`), for old and new organisations.
 - **Recommended can mark Email too** (`recommended`), not only WhatsApp.
 - **Channels are plug-ins** (`Channels\Channel`, `Channels::add()`): email, WhatsApp and Mobile (still coming). A new one, e.g. SMS, is one class and one line; the settings page, *Sent messages* and every message with a `short` text follow by themselves.
-- **Messages to everyone** (`everyone`, `Jobs\SendToEveryoneJob`), closed until `use_queue` is on: nothing is saved or sent, and their switches are greyed out with *Coming soon*. Then the people are read 100 at a time, on a queue of its own (`default-everyone`; the worker has to listen to it), and each address gets it once, also when the job runs twice or is cut off (new column `notification_logs.once_key`).
+- **Messages to everyone** (`everyone`, `Jobs\SendToEveryoneJob`), closed until `use_queue` is on: nothing is saved or sent, and their switches are greyed out with *Coming soon*. Then the people are read 100 at a time, on a queue of its own (`default-everyone`; the worker has to listen to it), and each address gets it once, also when the job runs twice or is cut off (new column `notification_logs.once_key`). The worker check watches that queue too.
 - Needs foundation 2.9.
 
 ### Changed (28 Dec): each channel follows only its own switch
