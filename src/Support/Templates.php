@@ -2,8 +2,8 @@
 
 namespace Iquesters\Notifications\Support;
 
-use Iquesters\Foundation\Support\Author;
 use Illuminate\Support\Facades\Schema;
+use Iquesters\Foundation\Support\Author;
 use Iquesters\Notifications\Models\NotificationTemplate;
 
 /**
@@ -24,7 +24,7 @@ class Templates
                 $row = NotificationTemplate::query()->whereNull('organisation_id')->where('type', $key)->where('channel', $channel)->first();
                 $values = ['subject' => $default['subject'] ?? null, 'body' => (string) ($default['body'] ?? '')];
                 if (! $row) {
-                    NotificationTemplate::create($values + ['organisation_id' => null, 'type' => $key, 'channel' => $channel, 'active' => true] + Author::system());
+                    NotificationTemplate::create($values + ['organisation_id' => null, 'type' => $key, 'channel' => $channel, 'active' => self::startsOn($key, $channel)] + Author::system());
                 } elseif (! $row->customised) {
                     $row->fill($values);
                     if ($row->isDirty()) {
@@ -53,13 +53,23 @@ class Templates
         if ($own && ! $own->active) {
             return ['subject' => $own->subject, 'body' => $own->body, 'active' => false, 'source' => 'organisation'];
         }
+        $startsOn = self::startsOn($type, $channel);
         $use = ($own && $own->customised) ? $own : $platform;
         if ($use) {
-            return ['subject' => $use->subject, 'body' => $use->body, 'active' => (bool) $use->active, 'source' => $use === $own ? 'organisation' : 'platform'];
+            // Off for everyone by a super-admin; one that starts off is off only until the organisation switches it on.
+            $active = $use->active || ($own && ! $startsOn);
+
+            return ['subject' => $use->subject, 'body' => $use->body, 'active' => $active, 'source' => $use === $own ? 'organisation' : 'platform'];
         }
         $default = app(NotificationTypes::class)->get($type)['defaults'][$channel] ?? null;
 
-        return $default ? ['subject' => $default['subject'] ?? null, 'body' => (string) ($default['body'] ?? ''), 'active' => true, 'source' => 'module'] : null;
+        return $default ? ['subject' => $default['subject'] ?? null, 'body' => (string) ($default['body'] ?? ''), 'active' => $startsOn, 'source' => 'module'] : null;
+    }
+
+    /** Whether a message goes by a channel until someone switches it (its declaration's "default"). */
+    public static function startsOn(string $type, string $channel): bool
+    {
+        return in_array($channel, app(NotificationTypes::class)->get($type)['default'] ?? ['email'], true);
     }
 
     /**
@@ -80,7 +90,7 @@ class Templates
             if (! $own->has($default->type.'|'.$default->channel) && $type && ! $type['platform']) {
                 NotificationTemplate::create([
                     'organisation_id' => $organisationId, 'type' => $default->type, 'channel' => $default->channel,
-                    'subject' => $default->subject, 'body' => $default->body, 'active' => true, 'customised' => false,
+                    'subject' => $default->subject, 'body' => $default->body, 'active' => $default->active || self::startsOn($default->type, $default->channel), 'customised' => false,
                 ] + Author::system());
             }
         }

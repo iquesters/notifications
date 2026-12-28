@@ -13,6 +13,7 @@ use Iquesters\Foundation\Support\LocalTime;
 use Iquesters\Foundation\System\Http\ApiResponse;
 use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Notifications\Models\NotificationLog;
+use Iquesters\Notifications\Support\Channels;
 use Iquesters\Notifications\Support\NotificationAccess;
 use Iquesters\Notifications\Support\NotificationTypes;
 use Iquesters\Notifications\Support\Resender;
@@ -124,7 +125,7 @@ class LogController extends Controller
             'recipient' => $log->recipient,
             'recipient_name' => $log->recipient_name,
             'message' => $type['label'] ?? $log->type,
-            'channel' => ucfirst($log->channel),
+            'channel' => Channels::label($log->channel),
             'subject' => $log->subject,
             'status' => $log->status,
             'status_label' => $log->statusLabel(),

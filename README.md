@@ -19,7 +19,7 @@ php artisan migrate
 php artisan notifications:seed
 ```
 
-No queue worker is needed (messages are sent right after the page answers); with `use_queue` on, run one (`php artisan queue:work`). Set `MAIL_MAILER`, `MAIL_HOST`… and `MAIL_FROM_ADDRESS` in `.env`.
+No queue worker is needed (messages are sent right after the page answers); with `use_queue` on, run one (`php artisan queue:work --queue=default,default-everyone`). Set `MAIL_MAILER`, `MAIL_HOST`… and `MAIL_FROM_ADDRESS` in `.env`.
 
 ## Declaring and sending messages (for module authors)
 
@@ -54,8 +54,8 @@ When it happens:
 | Key | Default | |
 |---|---|---|
 | `send_enabled` | `true` | Off: nothing is sent (logged as skipped), e.g. on a test copy |
-| `use_queue` | `false` | Send through a queue (needs a worker; retries). Off: sent right after the page answers |
-| `queue` | `default` | The queue the messages go through (with `use_queue`) |
+| `use_queue` | `false` | Send through a queue (needs a worker, `--queue=default,default-everyone`; retries). Off: sent right after the page answers |
+| `queue` | `default` | The queue the messages go through (with `use_queue`). Messages to everyone go through the one with `-everyone` behind it; the worker listens to both |
 | `tries` | `3` | Attempts before a message is marked failed: without a queue, tried again in the same send (5 s, then 15 s later); with `use_queue`, by the worker with back-off. A failed message can be sent again from *Sent messages*, unless it is switched off now |
 | `logo_shows_name` | `false` | The app's logo already shows its name (a wordmark): the app's own emails, e.g. a sign-in code, show the logo alone instead of the logo and the name. An organisation's emails always show its name |
 | `alert_emails` | empty | Who is emailed when something breaks (an error, a stopped queue worker…): addresses with commas between them. Empty: nobody |
@@ -98,9 +98,9 @@ Each WhatsApp message costs money, so each organisation chooses which messages g
 
 *Notification settings* (`/notifications/settings/{organisation}`, its admins and super-admins) starts with *How your messages go out*: a switch per channel (Email; WhatsApp, free for now and charged later; Mobile notifications, coming soon). Then every message of the installed modules, grouped by module (Events, Payments, Membership), each with its Email / WhatsApp / Mobile switches (form `notification-channels`, built from the registered types; it follows new types without a seed). WhatsApp only where the message has a WhatsApp line (else *Email only*), *Recommended* where its module says so; Mobile can't be switched on yet.
 
-To start: email on for every message (as before), WhatsApp off for every message. A message's email switch is the same as *Send this message* on its template. Emails switched off as a whole: logged as skipped (*Emails are switched off for this organisation.*); a required message (e.g. a sign-in code) still goes. Kept in `notification_channels` (email: setting `off`; whatsapp: `active`, setting `types`) and the templates' `active`; no new tables.
+To start: email on for every message (as before), WhatsApp off for every message. A message's email switch is the same as *Send this message* on its template. Emails switched off as a whole: logged as skipped (*Emails are switched off for this organisation.*); a required message (e.g. a sign-in code) still goes. A message can also start switched off (its `default`). Kept in `notification_channels` (email: setting `off`; whatsapp: `active`) and, for each message and channel, `active` of `notification_templates`; no new tables.
 
-Send to `['phone' => …]` in the recipient (a number without its country code gets the app's default one, with iquesters/user-management). No number: logged as skipped. An organisation that switched a message off gets no WhatsApp for it either. Every WhatsApp message is logged (channel `whatsapp`) with its organisation, so it can be counted per organisation, e.g. to charge for it later: `Support\WhatsApp::sentCount($organisationId, $from, $to)`.
+Send to `['phone' => …]` in the recipient (a number without its country code gets the app's default one, with iquesters/user-management). No number: logged as skipped. Each channel follows only its own switch: a message whose email is off can still go by WhatsApp. Every WhatsApp message is logged (channel `whatsapp`) with its organisation, so it can be counted per organisation, e.g. to charge for it later: `Support\WhatsApp::sentCount($organisationId, $from, $to)`.
 
 ## Docs
 

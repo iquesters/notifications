@@ -4,6 +4,7 @@ namespace Iquesters\Notifications\Tests\Feature;
 
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Iquesters\Foundation\Enums\Module as Foundation;
 use Iquesters\Foundation\Support\ConfProvider;
 use Iquesters\Notifications\Database\Seeders\NotificationsSeeder;
 use Iquesters\Notifications\Enums\Module;
@@ -126,19 +127,19 @@ class WhatsAppTest extends TestCase
         $this->assertSame(0, WhatsApp::sentCount($organisation->id, now()->startOfMonth(), now()->endOfMonth()));
     }
 
-    public function test_a_message_switched_off_on_the_templates_page_goes_neither_way(): void
+    public function test_an_email_switched_off_on_the_templates_page_does_not_stop_whatsapp(): void
     {
         $this->setUpWhatsApp();
         $organisation = $this->makeOrganisation();
         $this->switchOn($organisation->id);
         Templates::ensureFor($organisation->id);
-        NotificationTemplate::query()->where('organisation_id', $organisation->id)->where('type', 'event.registration.confirmed')->update(['active' => false]);
+        NotificationTemplate::query()->where('organisation_id', $organisation->id)->where('type', 'event.registration.confirmed')->where('channel', 'email')->update(['active' => false]);
 
         $this->book($organisation->id);
 
-        $this->assertSame([['email', 'skipped', 'rahul@example.test'], ['whatsapp', 'skipped', '919800000001']], $this->logs());
-        $this->assertSame(['This message is switched off.'], NotificationLog::query()->distinct()->pluck('error')->all());
-        Http::assertNothingSent();
+        $this->assertSame([['email', 'skipped', 'rahul@example.test'], ['whatsapp', 'sent', '919800000001']], $this->logs());
+        $this->assertSame('This message is switched off.', NotificationLog::query()->where('channel', 'email')->sole()->error);
+        Http::assertSentCount(1);
     }
 
     public function test_whatsapp_refusing_it_marks_it_failed_and_the_email_still_goes(): void
@@ -153,6 +154,16 @@ class WhatsAppTest extends TestCase
         $this->assertSame('failed', $whatsapp->status);
         $this->assertStringContainsString('Template name does not exist', (string) $whatsapp->error);
         $this->assertSame('sent', NotificationLog::query()->where('channel', 'email')->sole()->status);
+    }
+
+    public function test_a_message_without_a_link_links_to_the_attendees_site(): void
+    {
+        app(NotificationTypes::class)->register('shop.closed', ['whatsapp' => ['text' => 'The shop is closed']]);
+        $link = fn () => WhatsApp::parameters('shop.closed', [])[3];
+        $this->assertSame(url('/'), $link());
+
+        ConfProvider::from(Foundation::FOUNDATION)->update(['public_site_url' => 'https://public.example.test']);
+        $this->assertSame('https://public.example.test/', $link());
     }
 
     public function test_the_organisations_notifications_page_switches_channels_and_messages(): void
@@ -179,7 +190,8 @@ class WhatsAppTest extends TestCase
             OrganisationChannels::fieldId('event.registration.confirmed') => ['email', 'whatsapp'],
             OrganisationChannels::fieldId('payment.rejected') => [],
         ])->assertOk()->assertJsonPath('data.send_by', ['email', 'whatsapp']);
-        $this->assertSame(['event.registration.confirmed'], OrganisationChannels::whatsAppTypes($organisation->id));
+        $this->assertSame(['send_by', OrganisationChannels::fieldId('event.registration.confirmed')],
+            array_keys(array_filter(OrganisationChannels::values($organisation->id), fn (array $on) => in_array('whatsapp', $on, true))));
         $this->assertFalse((bool) NotificationTemplate::query()->where('organisation_id', $organisation->id)->where('type', 'payment.rejected')->value('active'));
 
         // Emails switched off as a whole: skipped, saying why.

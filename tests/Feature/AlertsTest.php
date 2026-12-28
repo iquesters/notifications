@@ -7,11 +7,13 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Foundation\Support\Messages;
 use Iquesters\Notifications\Alerts\Alert;
 use Iquesters\Notifications\Alerts\AlertChannel;
 use Iquesters\Notifications\Alerts\AlertPriority;
 use Iquesters\Notifications\Alerts\EmailAlerts;
 use Iquesters\Notifications\Enums\Module;
+use Iquesters\Notifications\Jobs\SendNotification;
 use Iquesters\Notifications\Jobs\WorkerHeartbeat;
 use Iquesters\Notifications\Support\Alerts;
 use Iquesters\Notifications\Tests\TestCase;
@@ -122,6 +124,47 @@ class AlertsTest extends TestCase
         $this->travel(2)->minutes();
         $this->artisan('notifications:check-worker')->assertSuccessful();
         $this->assertCount(1, $this->sentEmails());
+    }
+
+    public function test_the_queue_of_messages_to_everyone_is_checked_too(): void
+    {
+        $this->alertsTo('asha@example.test');
+        ConfProvider::from(Module::NOTIFICATIONS)->update(['use_queue' => true]);
+        config(['queue.default' => 'database']);
+        Queue::fake();
+
+        // No module has such a message: a worker without that queue is fine.
+        $this->artisan('notifications:check-worker')->assertSuccessful();
+        Queue::assertPushed(WorkerHeartbeat::class, 1);
+        Cache::forget(WorkerHeartbeat::WAITING);
+        Queue::fake();
+        Messages::declare('shop.closed', ['on' => 'shop.closed', 'everyone' => true, 'to' => fn () => [], 'label' => 'The shop is closed', 'email' => ['subject' => 'Closed', 'body' => 'Closed']]);
+
+        $this->artisan('notifications:check-worker')->assertSuccessful();
+        Queue::assertPushedOn('default-everyone', WorkerHeartbeat::class, fn (WorkerHeartbeat $job) => $job->waiting === WorkerHeartbeat::WAITING_EVERYONE);
+        Queue::assertPushed(WorkerHeartbeat::class, 2);
+
+        // The worker listens to the app's own queue only.
+        (new WorkerHeartbeat)->handle();
+        $this->travel(16)->minutes();
+        $this->artisan('notifications:check-worker')->assertSuccessful();
+        $this->assertCount(1, $this->sentEmails());
+        $this->assertStringContainsString('default-everyone', $this->sentEmails()[0]->toString());
+        // The app's own queue stops as well: an alert of its own.
+        $this->travel(16)->minutes();
+        $this->artisan('notifications:check-worker')->assertSuccessful();
+        $this->assertCount(2, $this->sentEmails());
+
+        // A long message to everyone is being sent: the heartbeat is behind it, but the worker runs.
+        (new SendNotification(0))->onQueue('default')->handle();
+        $this->assertNotNull(Cache::get(WorkerHeartbeat::WAITING_EVERYONE));
+        (new SendNotification(0, untriedOnly: true))->onQueue('default-everyone')->handle();
+        $this->assertNull(Cache::get(WorkerHeartbeat::WAITING_EVERYONE));
+
+        // Switched off: nothing waits there any more.
+        ConfProvider::from(Module::NOTIFICATIONS)->update(['use_queue' => false]);
+        $this->artisan('notifications:check-worker')->assertSuccessful();
+        $this->assertNull(Cache::get(WorkerHeartbeat::WAITING_EVERYONE));
     }
 
     public function test_another_channel_gets_only_the_priorities_it_wants_and_one_failing_never_stops_the_others(): void

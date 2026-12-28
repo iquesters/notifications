@@ -5,14 +5,20 @@ namespace Iquesters\Notifications;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Iquesters\Foundation\Activity\ActivityLog;
-use Iquesters\Notifications\Alerts\EmailAlerts;
+use Iquesters\Foundation\Support\Hook;
 use Iquesters\Foundation\Support\Uid;
 use Iquesters\Foundation\System\Providers\BaseServiceProvider;
+use Iquesters\Notifications\Alerts\EmailAlerts;
+use Iquesters\Notifications\Channels\EmailChannel;
+use Iquesters\Notifications\Channels\MobileChannel;
+use Iquesters\Notifications\Channels\WhatsAppChannel;
 use Iquesters\Notifications\Console\CheckWorker;
 use Iquesters\Notifications\Console\PruneMessages;
 use Iquesters\Notifications\Console\RaiseAlert;
 use Iquesters\Notifications\Support\AccountData;
 use Iquesters\Notifications\Support\Alerts;
+use Iquesters\Notifications\Support\Channels;
+use Iquesters\Notifications\Support\HookMessages;
 use Iquesters\Notifications\Support\NotificationTypes;
 
 class NotificationsServiceProvider extends BaseServiceProvider
@@ -26,6 +32,7 @@ class NotificationsServiceProvider extends BaseServiceProvider
 
         // One registry: other modules declare their message types in their boot().
         $this->app->singleton(NotificationTypes::class);
+        $this->app->singleton(Channels::class);
     }
 
     public function boot(): void
@@ -37,6 +44,14 @@ class NotificationsServiceProvider extends BaseServiceProvider
 
         // Deleting or merging accounts (foundation AccountLifecycle): Sent messages kept without the address, or moved.
         AccountData::register();
+
+        // How messages go out (Support\Channels); another way is one more line like these.
+        Channels::add(new EmailChannel);
+        Channels::add(new WhatsAppChannel);
+        Channels::add(new MobileChannel);
+
+        // The messages the modules declared for what happens (foundation Support\Hook, Support\Messages).
+        Hook::listen('*', HookMessages::heard(...));
 
         // How alerts go out (Support\Alerts); another way is one more line like this.
         Alerts::channel(new EmailAlerts);

@@ -2,7 +2,64 @@
 
 A module says which messages it can send. This module keeps their wording, sends them and logs them.
 
-## 1. Declare a message
+There are two ways. New messages use the first one; the second still works.
+
+| | How | When it goes out |
+|---|---|---|
+| **By a hook** | `Messages::declare()` and `Hook::fire()`, both in foundation | By itself, when the module says what happened |
+| **Sent by the module** | `NotificationTypes::register()` and `Notifications::send()` | Where the module calls it |
+
+## 1. A message that goes out by a hook
+
+Say what happened, in one line:
+
+```php
+Hook::fire('event.registration.cancelled', $registration, ['by' => 'organiser']);
+```
+
+Declare its message in your service provider's `boot()`. You needn't ask whether this module is installed; without it nothing is sent.
+
+```php
+Messages::declare('event.registration.cancelled_by_organiser', [
+    'on' => 'event.registration.cancelled',
+    'when' => fn ($r, array $data) => $data['by'] === 'organiser',
+    'to' => fn ($r, array $data) => ['email' => $r->email, 'phone' => $r->phone, 'name' => $r->name, 'user_id' => $r->user_id],
+    'values' => fn ($r, array $data, array $person) => ['name' => $person['name'], 'event' => $r->event->title],
+    'module' => 'event',
+    'label' => 'Registration cancelled (by the organiser)',
+    'variables' => ['name' => 'Name', 'event' => 'Event'],
+    'sample' => ['name' => 'Rahul Sen', 'event' => 'Annual Meet'],
+    'email' => ['subject' => 'Your registration for {{event}} is cancelled', 'body' => "Dear {{name}},\n\n…"],
+    'short' => ['text' => 'Your registration for {{event}} is cancelled.', 'link' => '{{event_url}}'],
+]);
+```
+
+| Key | What it does |
+|---|---|
+| `on` | The hook, or a list of them |
+| `when` | Left out: always |
+| `to` | One person, a list of a few, or nothing. Left out: your module sends it with `Notifications::send()` |
+| `values` | What the wording is filled with, for this person |
+| `organisation` | Whose message it is. Left out: the subject's `organisation_id` |
+| `ref` | The record it is about. Left out: the subject |
+| `email` | The first `subject` and `body` |
+| `short` | One line (`text`) and a `link`, for WhatsApp and every other channel. Without a text it goes by email only |
+| `default` | The channels it goes by until an organisation changes them. Left out: `['email']`; `[]`: off |
+| `recommended` | The channels marked *Recommended*, e.g. `['email', 'whatsapp']`. It switches nothing on |
+| `everyone` | It goes to hundreds of people, see below |
+
+`label`, `description`, `module`, `variables`, `sample`, `required`, `platform` and `secret` are the same as in section 2. An unknown key throws.
+
+A message that fails is an error in the log. It stops neither the page, nor the other messages, nor the same message to other people.
+
+**To everyone.** With `'everyone' => true`, `to` gives the people one after another (a generator, e.g. over `lazyById(100)`).
+
+- Closed until `use_queue` is on: nothing is saved or sent, and its switches are greyed out with *Coming soon*.
+- Then one job (`Jobs\SendToEveryoneJob`) reads the people 100 at a time and makes one line in the log and one small job for each person and channel. A channel that is switched off gets no lines.
+- They go on a queue of their own, the setting `queue` with `-everyone` behind it (`default-everyone`). **The worker has to listen to it too:** `php artisan queue:work --queue=default,default-everyone`. **With more than one worker, set the queue connection's `retry_after` (`DB_QUEUE_RETRY_AFTER`) above 600:** the job may take 600 seconds, and with Laravel's 90 a second worker would start it again meanwhile.
+- `notification_logs.once_key` is unique: a job that runs twice sends once, and two registrations with one address get one message.
+
+## 2. A message your module sends
 
 In your service provider's `boot()`, only when this module is installed:
 
@@ -29,14 +86,14 @@ The key must look like `payment.rejected` (small letters and a dot), or `registe
 | `variables` | Placeholder => what it means; listed on the preview |
 | `sample` | Example values for the preview and the test email |
 | `defaults.email` | The first `subject` and `body` |
-| `whatsapp` | Its one line (`text`) and `link`. Without a text it never goes by WhatsApp. `recommended` shows a badge |
+| `whatsapp` | Its one line (`text`) and `link`, for WhatsApp and every other channel. Without a text it goes by email only. `recommended` shows a badge at WhatsApp |
 | `required` | It can't be switched off, e.g. a sign-in code |
 | `platform` | The app's own message: only super-admins change its wording, and organisations don't see it |
 | `secret` | Names of values that are never kept; the log shows `••••` |
 
 After adding a message, run `php artisan notifications:seed`. The platform's wording is also brought up to date when an admin opens *Templates* or *Notification settings*.
 
-## 2. Send it
+Send it:
 
 ```php
 Notifications::send('payment.rejected', $organisationId,
@@ -62,6 +119,8 @@ Notifications::send('payment.rejected', $organisationId,
 
 An organisation that switched the message off counts even when it kept the default wording. The platform's row follows the module's default until a super-admin changes it.
 
+For a message that starts off (`'default' => []`) the organisation's own switch decides; the platform's row is only what a new organisation starts with.
+
 Placeholders look like `{{name}}`. One without a value is left out. Values are shown as plain text: HTML in them is escaped. The body takes light formatting (**bold**, lists, links); HTML typed in it is removed, and no code runs.
 
 ## How a message goes out
@@ -75,9 +134,28 @@ Placeholders look like `{{name}}`. One without a value is left out. Values are s
 
 **Email** goes through the app's mail account (`MAIL_*` in `.env`), or the organisation's own SMTP account when it set one up (`Support\OrganisationMailer`).
 
-**WhatsApp** goes too when all of these are true (`WhatsApp::sends()`): it is set up on the platform, the message has a WhatsApp text, and the organisation switched on both WhatsApp and this message. Setting it up is in the [README](../../README.md#whatsapp-one-number-one-template). `WhatsApp::sentCount($organisationId, $from, $to)` counts what was sent.
+**WhatsApp** goes too when all of these are true (`OrganisationChannels::sends()`): it is set up on the platform, the message has a short text, and the organisation switched on both WhatsApp and this message. Setting it up is in the [README](../../README.md#whatsapp-one-number-one-template). `WhatsApp::sentCount($organisationId, $from, $to)` counts what was sent.
 
 Mobile notifications are shown as *Coming soon*; they are not built.
+
+### The switches
+
+| Switch | Where it is kept |
+|---|---|
+| A channel as a whole | `notification_channels`: email in its setting `off`, the others in `active` |
+| A message by a channel | `notification_templates.active`, one row for each organisation, message and channel |
+
+A row for WhatsApp or another short channel is only the switch: its `body` is empty, and the Templates page doesn't list it. No row: the message's `default`. Each channel follows only its own switch, so a message whose email is off can still go by WhatsApp.
+
+### Adding a channel, e.g. SMS
+
+One class with the interface `Channels\Channel`, and one line in a service provider's `boot()`:
+
+```php
+Channels::add(new SmsChannel);
+```
+
+It may be in a module of its own. The settings page draws its switches, every message with a `short` text can go by it, and *Sent messages* shows its name. It is off until an organisation switches it on.
 
 ## The log: `notification_logs`
 
@@ -90,7 +168,7 @@ One row for each message, person and channel. Its values are rows of `notificati
 | `failed` | Failed | Every try failed; `error` says why |
 | `skipped` | Skipped | Not sent on purpose; `error` says why |
 
-Reasons for skipping: no address or number, no template, the message is switched off, emails are switched off for the organisation, or `send_enabled` is off. A `required` email is skipped only when it has no address or no template.
+Reasons for skipping: no address or number, no template, the message is switched off, emails are switched off for the organisation, or `send_enabled` is off. A message whose WhatsApp is off isn't listed for WhatsApp at all. A `required` email is skipped only when it has no address or no template.
 
 The switches (`Support\SendingRules`) are asked when a message is made, and again just before it is sent: one switched off while it waited is *Skipped*, or stays *Failed* when it was tried before.
 

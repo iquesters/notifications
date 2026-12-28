@@ -4,41 +4,48 @@ namespace Iquesters\Notifications\Support;
 
 use Iquesters\Foundation\Activity\ActivityLog;
 use Iquesters\Foundation\System\Traits\Loggable;
+use Iquesters\Notifications\Channels\Channel;
 use Iquesters\Notifications\Models\NotificationChannel;
 use Iquesters\Notifications\Models\NotificationTemplate;
 
 /**
- * What an organisation sends, and how (its Notifications page): a switch per channel (Email,
- * WhatsApp; Mobile notifications to come) and, for each message, which channels it goes by.
+ * What an organisation sends, and how (its Notifications page): a switch for each channel
+ * (Support\Channels) and, for each message, one for each channel it goes by.
  *
- * Kept in what exists already: a message's email is its email template's "Send this message"
- * (also on the Templates page); emails as a whole are the email channel's setting "off"; WhatsApp
- * is the organisation's whatsapp channel (active: on, setting "types": the messages that go by
- * WhatsApp). New organisations: email on for every message, WhatsApp off for every message.
+ * Kept in what exists already. A channel as a whole: the organisation's row of notification_channels
+ * (email: its setting "off"; the others: active). A message's switch: its row of
+ * notification_templates for that channel (active); for a channel without a wording of its own the
+ * row is only the switch. No row yet: the message's declaration says whether it is on.
  */
 class OrganisationChannels
 {
     use Loggable;
 
-    /** The channels shown, in order; mobile is not built yet. */
-    public const CHANNELS = ['email', 'whatsapp', 'mobile'];
-
-    /** Emails go out for this organisation (its switch; on unless switched off). */
-    public static function emailOn(?int $organisationId): bool
+    /** Whether the organisation uses this channel at all. */
+    public static function channelOn(Channel $channel, ?int $organisationId): bool
     {
-        return ! $organisationId || NotificationChannel::for($organisationId, 'email')?->setting('off') !== true;
+        $row = $organisationId ? NotificationChannel::for($organisationId, $channel->key()) : null;
+
+        return $channel->wording() === Channel::LONG ? $row?->setting('off') !== true : (bool) $row?->active;
     }
 
-    /** WhatsApp is switched on for this organisation (off until an admin turns it on). */
-    public static function whatsAppOn(?int $organisationId): bool
+    /** Whether the organisation sends this message by this channel (its own switch only). */
+    public static function messageOn(string $type, Channel $channel, ?int $organisationId): bool
     {
-        return $organisationId && (bool) NotificationChannel::for($organisationId, 'whatsapp')?->active;
+        if ($channel->wording() === Channel::LONG) {
+            return Templates::effective($type, $channel->key(), $organisationId)['active'] ?? true;
+        }
+        $declared = app(NotificationTypes::class)->get($type);
+
+        return $declared && Channels::carries($channel, $declared)
+            && (NotificationTemplate::query()->where('organisation_id', $organisationId)->where('type', $type)->where('channel', $channel->key())->value('active')
+                ?? Templates::startsOn($type, $channel->key()));
     }
 
-    /** @return string[] the messages this organisation sends by WhatsApp too */
-    public static function whatsAppTypes(?int $organisationId): array
+    /** Whether this message goes out by this channel: set up, and both switches on. */
+    public static function sends(string $type, Channel $channel, ?int $organisationId): bool
     {
-        return $organisationId ? array_values((array) NotificationChannel::for($organisationId, 'whatsapp')?->setting('types', [])) : [];
+        return $organisationId && $channel->ready() && self::channelOn($channel, $organisationId) && self::messageOn($type, $channel, $organisationId);
     }
 
     /** The page's sections first (the rest after them, by name). */
@@ -69,17 +76,14 @@ class OrganisationChannels
     public static function values(int $organisationId): array
     {
         Templates::ensureFor($organisationId);
-        $whatsApp = self::whatsAppTypes($organisationId);
-        $values = ['send_by' => array_values(array_filter([
-            self::emailOn($organisationId) ? 'email' : null,
-            self::whatsAppOn($organisationId) ? 'whatsapp' : null,
-        ]))];
+        $channels = Channels::switchable();
+        $rows = self::rows($organisationId);
+        $values = ['send_by' => array_keys(array_filter($channels, fn (Channel $channel) => self::channelOn($channel, $organisationId)))];
         foreach (self::types() as $key => $type) {
-            $email = Templates::effective($key, 'email', $organisationId);
-            $values[self::fieldId($key)] = array_values(array_filter([
-                ($email['active'] ?? false) || $type['required'] ? 'email' : null,
-                WhatsApp::available($key) && in_array($key, $whatsApp, true) ? 'whatsapp' : null,
-            ]));
+            $values[self::fieldId($key)] = SendingRules::waitsForQueue($type) ? [] : array_keys(array_filter($channels, fn (Channel $channel) => Channels::carries($channel, $type)
+                && ($channel->wording() === Channel::LONG
+                    ? $type['required'] || self::messageOn($key, $channel, $organisationId)
+                    : $rows["{$key}|{$channel->key()}"] ?? Templates::startsOn($key, $channel->key()))));
         }
 
         return $values;
@@ -91,30 +95,43 @@ class OrganisationChannels
         Templates::ensureFor($organisationId);
         $sendBy = array_map('strval', (array) ($input['send_by'] ?? []));
         $before = self::switchesOn($organisationId);
+        $channels = Channels::switchable();
+        $first = null;
+        foreach ($channels as $key => $channel) {
+            $row = NotificationChannel::for($organisationId, $key) ?? new NotificationChannel(['organisation_id' => $organisationId, 'channel' => $key, 'active' => true, 'created_by' => $userId]);
+            $on = in_array($key, $sendBy, true);
+            $row->fill($channel->wording() === Channel::LONG
+                ? ['settings' => ['off' => ! $on] + (array) $row->settings]
+                // "types": where WhatsApp's messages were kept before 28 Dec 2026.
+                : ['active' => $on, 'settings' => array_diff_key((array) $row->settings, ['types' => true])]);
+            $row->fill(['updated_by' => $userId])->save();
+            $first ??= $row;
+        }
 
-        $email = NotificationChannel::for($organisationId, 'email') ?? new NotificationChannel(['organisation_id' => $organisationId, 'channel' => 'email', 'active' => true, 'created_by' => $userId]);
-        $email->fill(['settings' => ['off' => ! in_array('email', $sendBy, true)] + (array) $email->settings, 'updated_by' => $userId])->save();
-
-        $whatsAppTypes = [];
-        foreach (self::types() as $key => $type) {
-            $on = array_map('strval', (array) ($input[self::fieldId($key)] ?? []));
-            NotificationTemplate::query()->where('organisation_id', $organisationId)->where('type', $key)->where('channel', 'email')
-                ->update(['active' => $type['required'] || in_array('email', $on, true), 'updated_by' => $userId]);
-            if (WhatsApp::available($key) && in_array('whatsapp', $on, true)) {
-                $whatsAppTypes[] = $key;
+        $rows = self::rows($organisationId);
+        foreach (self::types() as $type => $declared) {
+            if (SendingRules::waitsForQueue($declared)) {
+                continue;
+            }
+            $on = array_map('strval', (array) ($input[self::fieldId($type)] ?? []));
+            foreach ($channels as $key => $channel) {
+                if (! Channels::carries($channel, $declared)) {
+                    continue;
+                }
+                $active = in_array($key, $on, true) || ($declared['required'] && $channel->wording() === Channel::LONG);
+                if (isset($rows["{$type}|{$key}"])) {
+                    NotificationTemplate::query()->where('organisation_id', $organisationId)->where('type', $type)->where('channel', $key)
+                        ->update(['active' => $active, 'updated_by' => $userId]);
+                } else {
+                    NotificationTemplate::create(['organisation_id' => $organisationId, 'type' => $type, 'channel' => $key, 'body' => '', 'active' => $active, 'created_by' => $userId, 'updated_by' => $userId]);
+                }
             }
         }
-        $whatsApp = NotificationChannel::for($organisationId, 'whatsapp') ?? new NotificationChannel(['organisation_id' => $organisationId, 'channel' => 'whatsapp', 'created_by' => $userId]);
-        $whatsApp->fill([
-            'active' => in_array('whatsapp', $sendBy, true),
-            'settings' => ['types' => $whatsAppTypes] + (array) $whatsApp->settings,
-            'updated_by' => $userId,
-        ])->save();
 
         // One entry for the page, with the names of the switches changed.
         $after = self::switchesOn($organisationId);
         if ($changed = [...array_diff($before, $after), ...array_diff($after, $before)]) {
-            ActivityLog::record('notifications.channels_changed', $email, ['count' => count($changed), 'settings' => $changed], $organisationId, $userId);
+            ActivityLog::record('notifications.channels_changed', $first, ['count' => count($changed), 'settings' => $changed], $organisationId, $userId);
             static::logInfo('Notification settings changed', ['organisation_id' => $organisationId, 'settings' => $changed, 'by' => $userId]);
         }
     }
@@ -122,14 +139,24 @@ class OrganisationChannels
     /** @return string[] the switches that are on now: "email", "whatsapp", "payment.rejected by email" */
     private static function switchesOn(int $organisationId): array
     {
-        $emails = NotificationTemplate::query()->where('organisation_id', $organisationId)->where('channel', 'email')
-            ->where('active', true)->whereIn('type', array_keys(self::types()))->pluck('type')->all();
+        $channels = Channels::switchable();
+        $rows = self::rows($organisationId);
+        $on = array_keys(array_filter($channels, fn (Channel $channel) => self::channelOn($channel, $organisationId)));
+        foreach ($channels as $key => $channel) {
+            foreach (self::types() as $type => $declared) {
+                if (Channels::carries($channel, $declared) && ($rows["{$type}|{$key}"] ?? Templates::startsOn($type, $key))) {
+                    $on[] = "{$type} by {$key}";
+                }
+            }
+        }
 
-        return [
-            ...(self::emailOn($organisationId) ? ['email'] : []),
-            ...(self::whatsAppOn($organisationId) ? ['whatsapp'] : []),
-            ...array_map(fn (string $type) => "{$type} by email", $emails),
-            ...array_map(fn (string $type) => "{$type} by whatsapp", self::whatsAppTypes($organisationId)),
-        ];
+        return $on;
+    }
+
+    /** @return array<string, bool> the organisation's own switches: "payment.rejected|email" => on */
+    private static function rows(int $organisationId): array
+    {
+        return NotificationTemplate::query()->where('organisation_id', $organisationId)->get(['type', 'channel', 'active'])
+            ->mapWithKeys(fn (NotificationTemplate $row) => ["{$row->type}|{$row->channel}" => $row->active])->all();
     }
 }

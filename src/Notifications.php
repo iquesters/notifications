@@ -7,13 +7,15 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Iquesters\Foundation\Support\ConfProvider;
 use Iquesters\Foundation\System\Traits\Loggable;
+use Iquesters\Notifications\Channels\Channel;
 use Iquesters\Notifications\Enums\Module;
 use Iquesters\Notifications\Jobs\SendNotification;
 use Iquesters\Notifications\Models\NotificationLog;
+use Iquesters\Notifications\Support\Channels;
 use Iquesters\Notifications\Support\NotificationTypes;
+use Iquesters\Notifications\Support\OrganisationChannels;
 use Iquesters\Notifications\Support\SendingRules;
 use Iquesters\Notifications\Support\Templates;
-use Iquesters\Notifications\Support\WhatsApp;
 
 /**
  * Send a message of a declared type to one person:
@@ -21,11 +23,13 @@ use Iquesters\Notifications\Support\WhatsApp;
  *     Notifications::send('payment.rejected', $organisation, ['email' => …, 'name' => …, 'user_id' => …],
  *         ['name' => …, 'reason' => …], ref: $payment);
  *
- * Each channel the type has a template for is logged and sent (WhatsApp only for the
- * messages the organisation switched on, to the recipient's 'phone': Support\WhatsApp) (right after
- * the page has answered, or through a queue with the use_queue setting); a missing
- * address, a switched-off template or sending turned off is logged as
- * skipped. Never throws: a problem here must not break the caller's flow.
+ * It is logged and sent by each channel (Support\Channels) the type has the words for, right after
+ * the page has answered, or through a queue with the use_queue setting; a missing address, a
+ * switched-off template or sending turned off is logged as skipped. By WhatsApp and the others with
+ * one line only where the organisation switched them on. Never throws: a problem here must not
+ * break the caller's flow.
+ *
+ * Messages declared with foundation's Support\Messages come here by themselves (Support\HookMessages).
  */
 class Notifications
 {
@@ -43,34 +47,14 @@ class Notifications
             $organisationId = $organisation instanceof Model ? (int) $organisation->getKey() : $organisation;
             $conf = ConfProvider::from(Module::NOTIFICATIONS);
 
-            foreach (array_keys($types->get($type)['defaults']) as $channel) {
-                $address = trim((string) ($recipient[$channel === 'email' ? 'email' : 'phone'] ?? ''));
-                $template = Templates::effective($type, $channel, $organisationId);
-                $skip = match (true) {
-                    $address === '' => 'No '.($channel === 'email' ? 'email address' : 'number').'.',
-                    ! $template => 'No template.',
-                    default => SendingRules::off($type, $channel, $organisationId),
-                };
-                $log = NotificationLog::create([
-                    'organisation_id' => $organisationId,
-                    'type' => $type,
-                    'channel' => $channel,
-                    'recipient' => $address !== '' ? mb_strtolower($address) : NotificationLog::NO_ADDRESS,
-                    'recipient_name' => $recipient['name'] ?? null,
-                    'user_id' => $recipient['user_id'] ?? null,
-                    'ref_type' => $ref ? $ref->getMorphClass() : null,
-                    'ref_id' => $ref ? (string) ($ref->uid ?? $ref->getKey()) : null,
-                    'variables' => self::forLog($type, $variables),
-                    'status' => $skip ? NotificationLog::STATUS_SKIPPED : NotificationLog::STATUS_QUEUED,
-                    'error' => $skip,
-                ]);
-                if (! $skip) {
+            foreach (Channels::all() as $channel) {
+                if (! Channels::carries($channel, $types->get($type)) || ! self::isLogged($type, $channel, $organisationId)) {
+                    continue;
+                }
+                $log = self::log($type, $channel, $organisationId, $recipient, $variables, $ref);
+                if ($log->status === NotificationLog::STATUS_QUEUED) {
                     self::dispatch($log->id, (bool) $conf->use_queue, (string) $conf->queue);
                 }
-            }
-            // WhatsApp too, for the messages the organisation switched on (each costs money).
-            if (WhatsApp::sends($type, $organisationId)) {
-                self::whatsApp($type, $organisationId, $recipient, $variables, $ref, $conf);
             }
         } catch (\Throwable $e) {
             static::logError('Notification '.$type.' not sent: '.$e->getMessage());
@@ -120,16 +104,36 @@ class Notifications
         }
     }
 
-    /** One WhatsApp message (the platform's number): logged like an email, skipped without a number. */
-    private static function whatsApp(string $type, ?int $organisationId, array $recipient, array $variables, ?Model $ref, $conf): void
+    /**
+     * An email that is switched off is listed as skipped, saying why. One that goes by a line only
+     * (e.g. WhatsApp) isn't listed at all while it is switched off or not set up.
+     */
+    private static function isLogged(string $type, Channel $channel, ?int $organisationId): bool
     {
-        $number = WhatsApp::number($recipient['phone'] ?? null);
-        $skip = $number === '' ? 'No WhatsApp number.' : SendingRules::off($type, 'whatsapp', $organisationId);
-        $log = NotificationLog::create([
+        return $channel->wording() === Channel::LONG || OrganisationChannels::sends($type, $channel, $organisationId);
+    }
+
+    /**
+     * The message's line in Sent messages: waiting to be sent, or skipped and why.
+     *
+     * @internal for this module
+     *
+     * @param  string|null  $onceKey  the database takes a key only once (Jobs\SendToEveryoneJob)
+     */
+    public static function log(string $type, Channel $channel, ?int $organisationId, array $recipient, array $variables, ?Model $ref, ?string $onceKey = null): NotificationLog
+    {
+        $address = $channel->address($recipient);
+        $skip = match (true) {
+            $address === null => $channel->noAddress(),
+            $channel->wording() === Channel::LONG && ! Templates::effective($type, $channel->key(), $organisationId) => 'No template.',
+            default => SendingRules::off($type, $channel->key(), $organisationId),
+        };
+
+        return NotificationLog::create([
             'organisation_id' => $organisationId,
             'type' => $type,
-            'channel' => 'whatsapp',
-            'recipient' => $number !== '' ? $number : NotificationLog::NO_ADDRESS,
+            'channel' => $channel->key(),
+            'recipient' => $address ?? NotificationLog::NO_ADDRESS,
             'recipient_name' => $recipient['name'] ?? null,
             'user_id' => $recipient['user_id'] ?? null,
             'ref_type' => $ref ? $ref->getMorphClass() : null,
@@ -137,10 +141,7 @@ class Notifications
             'variables' => self::forLog($type, $variables),
             'status' => $skip ? NotificationLog::STATUS_SKIPPED : NotificationLog::STATUS_QUEUED,
             'error' => $skip,
-        ]);
-        if (! $skip) {
-            self::dispatch($log->id, (bool) $conf->use_queue, (string) $conf->queue);
-        }
+        ] + ($onceKey ? ['once_key' => $onceKey] : []));
     }
 
     /** The values as kept in the log: a type's secret ones (e.g. a sign-in code) as ••••. */
