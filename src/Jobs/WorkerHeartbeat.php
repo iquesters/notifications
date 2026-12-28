@@ -7,6 +7,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Cache;
+use Iquesters\Notifications\Support\HookMessages;
 
 /** Does nothing but say the queue worker is running (see Console\CheckWorker). */
 class WorkerHeartbeat implements ShouldQueue
@@ -30,5 +31,16 @@ class WorkerHeartbeat implements ShouldQueue
     public function handle(): void
     {
         Cache::forget($this->waiting);
+    }
+
+    /**
+     * A job of this queue is being done. A message to everyone can put hundreds before the
+     * heartbeat, so each of them answers it too: a queue that is only long is no alert.
+     */
+    public static function seen(?string $queue): void
+    {
+        if ($queue !== null && $queue === HookMessages::everyoneQueue()) {
+            Cache::forget(self::WAITING_EVERYONE);
+        }
     }
 }

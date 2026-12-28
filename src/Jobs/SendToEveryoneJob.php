@@ -80,6 +80,7 @@ class SendToEveryoneJob implements ShouldQueue
             }
         };
         foreach ($people->chunk(self::AT_A_TIME) as $some) {
+            WorkerHeartbeat::seen($this->queue);
             $lines = [];
             foreach ($some as $person) {
                 foreach ($channels as $channel) {

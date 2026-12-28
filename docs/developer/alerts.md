@@ -26,7 +26,7 @@ The subject says it: `[Shoz] P0: The job worker has stopped`.
 ## What raises an alert by itself
 
 - **An error in the app or a job** (P2). Not a page that isn't found, or a form filled in wrong. The email says which page, which kind of error and where in the code. Never the error's own words: they can hold personal details. The full error is in the app's log.
-- **The queue worker stopped** (P0). `notifications:check-worker` runs every 5 minutes. It gives the worker a tiny job, and raises the alert when the job has waited `worker_late_minutes` (a setting, 15). It checks nothing when no alert channel is set up or the app's queue needs no worker. It needs Laravel's scheduler to run (`php artisan schedule:run` each minute).
+- **The queue worker stopped** (P0). `notifications:check-worker` runs every 5 minutes. It gives the worker a tiny job, and raises the alert when the job has waited `worker_late_minutes` (a setting, 15). With `use_queue` on it checks the queue of messages to everyone as well, with an alert of its own; there every message sent counts as an answer, so a long queue raises none. It checks nothing when no alert channel is set up or the app's queue needs no worker. It needs Laravel's scheduler to run (`php artisan schedule:run` each minute).
 
 When the whole site, the server or the database is down, nothing here can run. Use an uptime check outside the server for that.
 

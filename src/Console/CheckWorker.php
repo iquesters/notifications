@@ -70,8 +70,10 @@ class CheckWorker extends Command
 
         $minutes = intdiv(now()->getTimestamp() - (int) $sent, 60);
         if ($minutes >= (int) ConfProvider::from(Module::NOTIFICATIONS)->worker_late_minutes) {
-            Alerts::raise('worker.stopped', 'The job worker has stopped', array_filter(['Queue' => $queue]) + [
-                'Waiting for' => "{$minutes} minutes", 'What it means' => 'Emails, WhatsApp messages and sign-in codes may not be going out.',
+            // Each queue has an alert of its own, so one doesn't hold back the other's.
+            Alerts::raise($queue ? 'worker.stopped.everyone' : 'worker.stopped', 'The job worker has stopped', array_filter(['Queue' => $queue]) + [
+                'Waiting for' => "{$minutes} minutes",
+                'What it means' => $queue ? 'Messages to everyone may not be going out.' : 'Emails, WhatsApp messages and sign-in codes may not be going out.',
             ], AlertPriority::P0);
             // The heartbeat itself may be gone (a cleared queue): another one, now and then.
             if (Cache::add($waiting.'.again', true, now()->addHour())) {

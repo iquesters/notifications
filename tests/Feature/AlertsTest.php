@@ -12,6 +12,7 @@ use Iquesters\Notifications\Alerts\AlertChannel;
 use Iquesters\Notifications\Alerts\AlertPriority;
 use Iquesters\Notifications\Alerts\EmailAlerts;
 use Iquesters\Notifications\Enums\Module;
+use Iquesters\Notifications\Jobs\SendNotification;
 use Iquesters\Notifications\Jobs\WorkerHeartbeat;
 use Iquesters\Notifications\Support\Alerts;
 use Iquesters\Notifications\Tests\TestCase;
@@ -141,6 +142,16 @@ class AlertsTest extends TestCase
         $this->artisan('notifications:check-worker')->assertSuccessful();
         $this->assertCount(1, $this->sentEmails());
         $this->assertStringContainsString('default-everyone', $this->sentEmails()[0]->toString());
+        // The app's own queue stops as well: an alert of its own.
+        $this->travel(16)->minutes();
+        $this->artisan('notifications:check-worker')->assertSuccessful();
+        $this->assertCount(2, $this->sentEmails());
+
+        // A long message to everyone is being sent: the heartbeat is behind it, but the worker runs.
+        (new SendNotification(0))->onQueue('default')->handle();
+        $this->assertNotNull(Cache::get(WorkerHeartbeat::WAITING_EVERYONE));
+        (new SendNotification(0, untriedOnly: true))->onQueue('default-everyone')->handle();
+        $this->assertNull(Cache::get(WorkerHeartbeat::WAITING_EVERYONE));
 
         // Switched off: nothing waits there any more.
         ConfProvider::from(Module::NOTIFICATIONS)->update(['use_queue' => false]);

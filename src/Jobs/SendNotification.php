@@ -42,6 +42,7 @@ class SendNotification implements ShouldQueue
 
     public function handle(): void
     {
+        WorkerHeartbeat::seen($this->queue);
         $log = NotificationLog::query()->find($this->logId);
         if (! $log || $log->status === NotificationLog::STATUS_SENT) {
             return;
