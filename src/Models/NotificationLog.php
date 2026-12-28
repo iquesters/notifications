@@ -2,10 +2,10 @@
 
 namespace Iquesters\Notifications\Models;
 
-use Iquesters\Foundation\Support\Author;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Arr;
+use Iquesters\Foundation\Support\Author;
 use Iquesters\Foundation\Support\Uid;
 
 /** One message to one person on one channel: queued, then sent, failed or skipped. */
@@ -31,7 +31,7 @@ class NotificationLog extends Model
 
     protected $table = 'notification_logs';
 
-    protected $fillable = ['uid', 'organisation_id', 'type', 'channel', 'recipient', 'recipient_name', 'user_id', 'ref_type', 'ref_id', 'variables', 'subject', 'status', 'error', 'attempts', 'sent_at'];
+    protected $fillable = ['uid', 'organisation_id', 'type', 'channel', 'recipient', 'recipient_name', 'user_id', 'ref_type', 'ref_id', 'variables', 'subject', 'status', 'error', 'attempts', 'sent_at', 'once_key'];
 
     protected $casts = ['sent_at' => 'datetime', 'attempts' => 'integer'];
 

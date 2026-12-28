@@ -5,6 +5,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (28 Dec): messages by hooks, channels as plug-ins, messages to everyone
+- **A message declared with foundation's `Messages` is sent by itself when its hook fires** (`Support\HookMessages`), to one person or a list of a few. The screens show it like any other. `NotificationTypes::register()` and `Notifications::send()` work as before.
+- **A message can start switched off**, or on for chosen channels (`default`), for old and new organisations.
+- **Recommended can mark Email too** (`recommended`), not only WhatsApp.
+- **Channels are plug-ins** (`Channels\Channel`, `Channels::add()`): email, WhatsApp and Mobile (still coming). A new one, e.g. SMS, is one class and one line; the settings page, *Sent messages* and every message with a `short` text follow by themselves.
+- **Messages to everyone** (`everyone`, `Jobs\SendToEveryoneJob`), closed until `use_queue` is on: nothing is saved or sent, and their switches are greyed out with *Coming soon*. Then the people are read 100 at a time, on a queue of its own (`default-everyone`; the worker has to listen to it), and each address gets it once, also when the job runs twice or is cut off (new column `notification_logs.once_key`).
+- Needs foundation 2.9.
+
+### Changed (28 Dec): each channel follows only its own switch
+- **WhatsApp's switches are rows of `notification_templates`**, where the email's are, instead of a list in the channel's settings. The migration copies what goes out by WhatsApp today; the emails aren't touched. No new table.
+- **A message whose email is switched off can still go by WhatsApp**; before, it went neither way.
+- *Sent messages* shows *WhatsApp* instead of *Whatsapp*.
+- A WhatsApp message without a link of its own links to the attendees' site (`public_site_url`), where there is one.
+- `WhatsApp::available()`, `recommended()` and `sends()`, and `OrganisationChannels::emailOn()`, `whatsAppOn()` and `whatsAppTypes()` are gone: `Channels::carries()`, `OrganisationChannels::sends()`, `channelOn()` and `messageOn()` answer for every channel.
+
 ### Changed (23 Dec): the organisation chosen in the header
 - **Notification settings has no list of organisations any more:** it follows the one chosen at the top of the page, and asks to choose one when none is. The older address (`/notifications/settings/{uid}`) chooses that organisation and opens the page.
 - **With *All organisations*, the log and the wording list show every organisation you manage**, not only the first; each wording says whose it is.

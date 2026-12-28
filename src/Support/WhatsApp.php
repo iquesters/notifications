@@ -4,11 +4,12 @@ namespace Iquesters\Notifications\Support;
 
 use Illuminate\Support\Facades\Http;
 use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Foundation\Support\PublicSite;
 use Iquesters\Notifications\Enums\Module;
 use Iquesters\Notifications\Models\NotificationLog;
 
 /**
- * WhatsApp, the second channel: one platform number (Meta Cloud API) and ONE approved
+ * WhatsApp, the second channel (Channels\WhatsAppChannel): one platform number (Meta Cloud API) and ONE approved
  * Utility template for every message, so a super-admin sets it up once. Each organisation
  * chooses on its Notifications page which messages go by WhatsApp too (OrganisationChannels;
  * all off until an admin turns them on, some marked Recommended); email goes as before. Free
@@ -47,31 +48,6 @@ class WhatsApp
             && trim((string) $conf->whatsapp_template) !== '';
     }
 
-    /** The type can go by WhatsApp: its module gave it a WhatsApp line. */
-    public static function available(string $type): bool
-    {
-        return trim((string) (app(NotificationTypes::class)->get($type)['whatsapp']['text'] ?? '')) !== '';
-    }
-
-    /** We recommend sending it by WhatsApp too (its module says so); shown on the organisations' page. */
-    public static function recommended(string $type): bool
-    {
-        return self::available($type) && (bool) (app(NotificationTypes::class)->get($type)['whatsapp']['recommended'] ?? false);
-    }
-
-    /**
-     * This message goes by WhatsApp too: set up on the platform, it has a WhatsApp line, and the
-     * organisation switched WhatsApp on, for this message.
-     */
-    public static function sends(string $type, ?int $organisationId): bool
-    {
-        return $organisationId
-            && self::available($type)
-            && OrganisationChannels::whatsAppOn($organisationId)
-            && in_array($type, OrganisationChannels::whatsAppTypes($organisationId), true)
-            && self::ready();
-    }
-
     /**
      * A number as WhatsApp takes it: digits with the country code (with iquesters/user-management,
      * a number typed without its code gets the app's default one). Empty when it isn't a number.
@@ -106,7 +82,7 @@ class WhatsApp
      */
     public static function parameters(string $type, array $values, ?string $name = null): array
     {
-        $definition = app(NotificationTypes::class)->get($type)['whatsapp'] ?? [];
+        $definition = app(NotificationTypes::class)->get($type)['short'] ?? [];
         $text = self::line(Renderer::text((string) ($definition['text'] ?? ''), $values));
         $link = self::line(Renderer::text((string) ($definition['link'] ?? ''), $values));
 
@@ -114,7 +90,7 @@ class WhatsApp
             self::line((string) ($values['name'] ?? $name ?? '')) ?: 'there',
             self::line((string) ($values['organisation'] ?? '')) ?: (string) config('app.name'),
             mb_substr($text, 0, 900),
-            $link !== '' ? $link : url('/'),
+            $link !== '' ? $link : PublicSite::url(),
         ];
     }
 

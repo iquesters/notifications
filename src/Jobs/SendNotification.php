@@ -10,17 +10,18 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Notifications\Channels\Channel;
 use Iquesters\Notifications\Enums\Module;
 use Iquesters\Notifications\Models\NotificationChannel;
 use Iquesters\Notifications\Models\NotificationLog;
+use Iquesters\Notifications\Support\Channels;
 use Iquesters\Notifications\Support\OrganisationMailer;
 use Iquesters\Notifications\Support\Renderer;
 use Iquesters\Notifications\Support\SendingRules;
 use Iquesters\Notifications\Support\Templates;
-use Iquesters\Notifications\Support\WhatsApp;
 use Iquesters\Organisation\Models\Organisation;
 
-/** Sends one logged message (an email, or a WhatsApp message) and records the outcome: through a queue, or right after the page has answered. */
+/** Sends one logged message by its channel (Support\Channels) and records the outcome: through a queue, or right after the page has answered. */
 class SendNotification implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
@@ -30,8 +31,12 @@ class SendNotification implements ShouldQueue
     /** Seconds before the 2nd, 3rd… try. */
     public array $backoff = [60, 300, 900];
 
-    public function __construct(public int $logId)
+    /** One of a message to everyone: it can be in the queue twice (SendToEveryoneJob), and only the first job takes it. */
+    public bool $untriedOnly = false;
+
+    public function __construct(public int $logId, bool $untriedOnly = false)
     {
+        $this->untriedOnly = $untriedOnly;
         $this->tries = max(1, (int) ConfProvider::from(Module::NOTIFICATIONS)->tries);
     }
 
@@ -41,19 +46,22 @@ class SendNotification implements ShouldQueue
         if (! $log || $log->status === NotificationLog::STATUS_SENT) {
             return;
         }
-        // WhatsApp has one template for all (Support\WhatsApp): its wording is the type's.
-        $template = $log->channel === 'whatsapp' ? ['active' => true] : Templates::effective($log->type, $log->channel, $log->organisation_id);
+        $channel = Channels::get($log->channel);
+        // A channel without a wording of its own uses the type's line.
+        $worded = $channel && ($channel->wording() === Channel::SHORT || Templates::effective($log->type, $log->channel, $log->organisation_id));
         // Asked again: a switch may have changed, or the account gone, while it waited. One tried
         // before stays failed, so "Send again" works once it is switched on.
-        if ($stopped = $template ? SendingRules::stopped($log) : 'No template.') {
+        if ($stopped = $worded ? SendingRules::stopped($log) : 'No template.') {
             $log->update(['status' => $log->attempts > 0 ? NotificationLog::STATUS_FAILED : NotificationLog::STATUS_SKIPPED, 'error' => $stopped]);
 
             return;
         }
-        $log->increment('attempts');
+        if (! $this->take($log)) {
+            return;
+        }
         try {
             // A new version going live lets this finish (the worker ends after its job): cut off, it could go out twice.
-            $this->deliver($log, $template);
+            $this->deliver($log, $channel);
         } catch (\Throwable $e) {
             // Through a real queue: its worker tries again later (failed() records the last error).
             // After the page answers the job runs on the "sync" connection, which never retries: handled here.
@@ -71,7 +79,7 @@ class SendNotification implements ShouldQueue
                 }
                 $log->increment('attempts');
                 try {
-                    $this->deliver($log, $template);
+                    $this->deliver($log, $channel);
 
                     return;
                 } catch (\Throwable $next) {
@@ -82,29 +90,38 @@ class SendNotification implements ShouldQueue
         }
     }
 
+    /** Counts this try. False: another job of the same message took it. */
+    private function take(NotificationLog $log): bool
+    {
+        if (! $this->untriedOnly || $this->attempts() > 1) {
+            $log->increment('attempts');
+
+            return true;
+        }
+        $taken = NotificationLog::query()->whereKey($log->id)->where('status', NotificationLog::STATUS_QUEUED)->where('attempts', 0)->update(['attempts' => 1]) === 1;
+        $log->refresh();
+
+        return $taken;
+    }
+
     /** Seconds to wait before the next try without a queue: 5, then 15 (0 in tests). */
     public static function retryPauseSeconds(int $attemptsSoFar): int
     {
         return app()->runningUnitTests() ? 0 : ($attemptsSoFar <= 1 ? 5 : 15);
     }
 
-    private function deliver(NotificationLog $log, array $template): void
+    private function deliver(NotificationLog $log, Channel $channel): void
     {
-        if ($log->channel === 'email') {
-            $this->sendEmail($log, $template);
-        } elseif ($log->channel === 'whatsapp') {
-            WhatsApp::deliver($log, (array) $log->variables);
+        $channel->deliver($log);
+        // Email and WhatsApp keep the text sent too, and mark it themselves.
+        if ($log->status !== NotificationLog::STATUS_SENT) {
+            $log->update(['status' => NotificationLog::STATUS_SENT, 'sent_at' => now(), 'error' => null]);
         }
     }
 
     public function failed(\Throwable $e): void
     {
         NotificationLog::query()->whereKey($this->logId)->update(['status' => NotificationLog::STATUS_FAILED, 'error' => mb_substr($e->getMessage(), 0, 1000)]);
-    }
-
-    private function sendEmail(NotificationLog $log, array $template): void
-    {
-        self::deliverEmail($log, $template, (array) $log->variables);
     }
 
     /**

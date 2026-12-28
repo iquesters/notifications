@@ -6,11 +6,13 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Iquesters\Foundation\Activity\ActivityLog;
 use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Notifications\Jobs\SendNotification;
 use Iquesters\Notifications\Models\NotificationChannel;
+use Iquesters\Notifications\Support\Channels;
 use Iquesters\Notifications\Support\NotificationAccess;
 use Iquesters\Notifications\Support\NotificationForms;
 use Iquesters\Notifications\Support\OrganisationChannels;
@@ -150,7 +152,7 @@ class SettingsController extends Controller
     {
         $organisation = $this->organisation($request, $uid);
         $messages = array_map(fn (string $type) => OrganisationChannels::fieldId($type).'.*', array_keys(OrganisationChannels::types()));
-        $request->validate(['send_by' => ['nullable', 'array'], 'send_by.*' => ['string', 'in:email,whatsapp']] + array_fill_keys($messages, ['nullable', 'string']));
+        $request->validate(['send_by' => ['nullable', 'array'], 'send_by.*' => ['string', Rule::in(array_keys(Channels::switchable()))]] + array_fill_keys($messages, ['nullable', 'string']));
         OrganisationChannels::save((int) $organisation->id, $request->all(), (int) $request->user()->id);
 
         return response()->json(['success' => true, 'message' => 'Saved: your messages go out as set here.', 'data' => OrganisationChannels::values((int) $organisation->id)]);

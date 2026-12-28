@@ -11,10 +11,12 @@ use Iquesters\Foundation\System\Http\ApiResponse;
 use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Notifications\Jobs\SendNotification;
 use Iquesters\Notifications\Models\NotificationTemplate;
+use Iquesters\Notifications\Support\Channels;
 use Iquesters\Notifications\Support\NotificationAccess;
 use Iquesters\Notifications\Support\NotificationTypes;
 use Iquesters\Notifications\Support\OrganisationMailer;
 use Iquesters\Notifications\Support\Renderer;
+use Iquesters\Notifications\Support\SendingRules;
 use Iquesters\Notifications\Support\Templates;
 use Iquesters\Organisation\Models\Organisation;
 
@@ -40,6 +42,8 @@ class TemplateController extends Controller
         $types = app(NotificationTypes::class);
         $rows = NotificationTemplate::query()
             ->when($platform, fn ($q) => $q->whereNull('organisation_id'), fn ($q) => $q->whereIn('organisation_id', $organisationIds))
+            // The others' rows are only switches (Notification settings).
+            ->whereIn('channel', Channels::withTemplates())
             ->orderBy('type')->orderBy('channel')
             ->get()
             // An organisation's list: its own messages; the platform's (super-admins): all, app messages too.
@@ -88,9 +92,10 @@ class TemplateController extends Controller
             'subject' => ['required', 'string', 'max:255'],
             'body' => ['required', 'string', 'max:20000'],
         ]);
+        $type = app(NotificationTypes::class)->get($template->type);
         $template->update([
-            // A required message (e.g. the sign-in code) stays on.
-            'active' => $request->boolean('active') || (bool) (app(NotificationTypes::class)->get($template->type)['required'] ?? false),
+            // A required message (e.g. the sign-in code) stays on; one that waits for the queue as it is.
+            'active' => SendingRules::waitsForQueue($type) ? $template->active : $request->boolean('active') || ($type['required'] ?? false),
             'subject' => trim($data['subject']),
             'body' => trim($data['body']),
             // Their own wording from now on (the default no longer replaces it).
@@ -183,7 +188,7 @@ class TemplateController extends Controller
 
     private function find(Request $request, string $uid): NotificationTemplate
     {
-        $template = NotificationTemplate::query()->where('uid', $uid)->firstOrFail();
+        $template = NotificationTemplate::query()->where('uid', $uid)->whereIn('channel', Channels::withTemplates())->firstOrFail();
         abort_unless(NotificationAccess::canManage($request->user(), $template->organisation_id ? (int) $template->organisation_id : null), 404);
 
         return $template;
@@ -192,6 +197,7 @@ class TemplateController extends Controller
     private function row(NotificationTemplate $template): array
     {
         $type = app(NotificationTypes::class)->get($template->type) ?? ['label' => $template->type, 'description' => '', 'module' => ''];
+        $soon = SendingRules::waitsForQueue($type);
 
         return [
             'uid' => $template->uid,
@@ -200,11 +206,14 @@ class TemplateController extends Controller
             'description' => $type['description'],
             'module' => ucfirst((string) $type['module']),
             'type' => $template->type,
-            'channel' => ucfirst($template->channel),
+            'channel' => Channels::label($template->channel),
             'subject' => $template->subject,
             'body' => $template->body,
             'active' => $template->active,
-            'status_label' => $template->active ? 'On' : 'Off',
+            'status_label' => $soon ? 'Coming soon' : ($template->active ? 'On' : 'Off'),
+            // "Send this message": a tick, or greyed out ("waits") for one that can't be switched yet.
+            'switchable' => $soon ? '0' : '1',
+            'waits' => $soon ? 'soon' : null,
             'wording' => $template->customised ? ($template->organisation_id ? 'Your own wording' : 'Changed default') : 'Default wording',
             'customised' => $template->customised ? '1' : '0',
         ];

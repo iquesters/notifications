@@ -2,10 +2,11 @@
 
 namespace Iquesters\Notifications\Support;
 
-use Iquesters\Foundation\Support\Author;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Iquesters\Foundation\Support\Author;
 use Iquesters\Foundation\Support\Uid;
+use Iquesters\Notifications\Channels\Channel;
 
 /** The module's form schemas (rebuilt by notifications:seed). */
 class NotificationForms
@@ -52,22 +53,19 @@ class NotificationForms
     }
 
     /**
-     * An organisation's Notifications switches: the channels (Email; WhatsApp, free for now and
-     * charged later; Mobile notifications, coming soon), then every message of the installed
-     * modules, grouped by module, each with its channels as switches. WhatsApp only where the
-     * message has a WhatsApp line; "Recommended" where its module recommends it.
+     * An organisation's Notifications switches: the channels (Support\Channels), then every message
+     * of the installed modules, grouped by module, each with its channels as switches. A channel
+     * without the words for a message is greyed out; "Recommended" where its module recommends it.
      */
     public static function channels(): array
     {
-        $whatsAppReady = WhatsApp::ready();
+        $channels = Channels::all();
         $fields = [
             ['id' => 'channels', 'type' => 'section', 'label' => 'How your messages go out', 'description' => 'Switch a channel off and none of your messages go by it. Email is free. WhatsApp is free for now; later each WhatsApp message will use notification credits. Mobile notifications are coming soon.'],
             ['id' => 'send_by', 'label' => 'Send by', 'type' => 'checkbox', 'size' => 12, 'layout' => 'row', 'inline' => true, 'switches' => true,
-                'helperText' => 'Off: none of your messages go by that channel.', 'options' => [
-                    ['value' => 'email', 'label' => 'Email', 'hint' => 'Free'],
-                    ['value' => 'whatsapp', 'label' => 'WhatsApp', 'hint' => $whatsAppReady ? 'Free for now, charged later' : 'Free for now, charged later. Starts once set up on the platform'],
-                    ['value' => 'mobile', 'label' => 'Mobile', 'hint' => 'Coming soon', 'disabled' => true],
-                ]],
+                'helperText' => 'Off: none of your messages go by that channel.', 'options' => array_values(array_map(fn (Channel $channel) => array_filter([
+                    'value' => $channel->key(), 'label' => $channel->label(), 'hint' => $channel->hint(), 'disabled' => ! $channel->switchable(),
+                ]), $channels))],
         ];
         $modules = ['event' => 'Events', 'payment' => 'Payments', 'community' => 'Membership', 'membership' => 'Membership', 'user' => 'Account'];
         $byModule = [];
@@ -76,9 +74,8 @@ class NotificationForms
         }
         foreach ($byModule as $module => $types) {
             $fields[] = ['id' => 'module_'.preg_replace('/[^a-z0-9]+/', '_', $module), 'type' => 'section', 'label' => $modules[$module] ?? ucfirst($module),
-                'description' => 'Which channels each message goes by. We mark the ones we recommend for WhatsApp.'];
+                'description' => 'Which channels each message goes by. We mark the ones we recommend.'];
             foreach ($types as $key => $type) {
-                $whatsApp = WhatsApp::available($key);
                 $fields[] = [
                     'id' => OrganisationChannels::fieldId($key),
                     'label' => $type['label'],
@@ -88,12 +85,7 @@ class NotificationForms
                     'inline' => true,
                     'switches' => true,
                     'helperText' => $type['description'],
-                    'options' => [
-                        array_filter(['value' => 'email', 'label' => 'Email', 'disabled' => $type['required'] ?: null, 'hint' => $type['required'] ? 'Always sent' : null]),
-                        array_filter(['value' => 'whatsapp', 'label' => 'WhatsApp', 'disabled' => $whatsApp ? null : true,
-                            'hint' => $whatsApp ? null : 'Email only', 'badge' => WhatsApp::recommended($key) ? 'Recommended' : null]),
-                        ['value' => 'mobile', 'label' => 'Mobile', 'hint' => 'Coming soon', 'disabled' => true],
-                    ],
+                    'options' => array_values(array_map(fn (Channel $channel) => self::messageSwitch($channel, $type), $channels)),
                 ];
             }
         }
@@ -108,6 +100,29 @@ class NotificationForms
         ];
     }
 
+    /** One channel's switch of a message. */
+    private static function messageSwitch(Channel $channel, array $type): array
+    {
+        $long = $channel->wording() === Channel::LONG;
+        $carried = Channels::carries($channel, $type);
+        // Why it can't be switched, beside it.
+        $hint = match (true) {
+            SendingRules::waitsForQueue($type) => 'Coming soon',
+            ! $channel->switchable() => $channel->hint(),
+            $long && $type['required'] => 'Always sent',
+            ! $long && ! $carried => 'Email only',
+            default => null,
+        };
+
+        return array_filter([
+            'value' => $channel->key(),
+            'label' => $channel->label(),
+            'hint' => $hint,
+            'disabled' => $hint !== null || ! $carried,
+            'badge' => $hint === null && $carried && in_array($channel->key(), $type['recommended'], true) ? 'Recommended' : null,
+        ]);
+    }
+
     public static function template(): array
     {
         return [
@@ -117,7 +132,9 @@ class NotificationForms
             'allowEdit' => true,
             'modes' => ['edit' => ['allowCancel' => true, 'allowDelete' => false], 'view' => ['allowDelete' => false]],
             'fields' => [
-                ['id' => 'active', 'label' => 'Send this message', 'type' => 'checkbox', 'helperText' => 'Off: this message isn\'t sent (it shows as skipped in Sent messages).'],
+                ['id' => 'active', 'label' => 'Send this message', 'type' => 'checkbox', 'helperText' => 'Off: the email of this message isn\'t sent (it shows as skipped in Sent messages).', 'showWhen' => ['field' => 'switchable', 'equals' => '1']],
+                // In its place for a message to everyone, until there is a queue: greyed out.
+                ['id' => 'waits', 'label' => 'Send this message', 'type' => 'checkbox', 'options' => [['value' => 'soon', 'label' => 'Coming soon', 'disabled' => true]], 'showWhen' => ['field' => 'switchable', 'equals' => '0']],
                 ['id' => 'subject', 'label' => 'Subject', 'type' => 'text', 'required' => true, 'maxLength' => 255, 'helperText' => 'Placeholders such as {{name}} are filled in for each person.'],
                 ['id' => 'body', 'label' => 'Message', 'type' => 'textarea', 'required' => true, 'rows' => 12, 'helperText' => 'Plain text with placeholders ({{name}}). **bold**, lists (- item) and links ([Pay now]({{pay_url}})) work. The placeholders this message has are listed in the preview.'],
             ],

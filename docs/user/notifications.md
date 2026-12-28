@@ -9,8 +9,10 @@ You see only the organisations you manage. If you manage more than one, choose o
 **How your messages go out**
 
 - **Email** and **WhatsApp** at the top switch the whole channel on or off for your organisation.
-- Below, each message has its own switches. *Recommended* marks the ones we suggest for WhatsApp. *Email only* can't go by WhatsApp.
+- Below, each message has its own switches. *Recommended* marks the ones we suggest. *Email only* can't go by WhatsApp.
 - To start, every message goes by email and none by WhatsApp. WhatsApp works once the site's super-admin has set it up. It is free for now and will be charged later.
+- Each switch stands alone: a message whose email is off can still go by WhatsApp.
+- Messages marked **Coming soon** go to everyone at once, such as everyone who registered. They aren't sent yet.
 - **Mobile** is coming soon.
 
 **Email settings**
@@ -27,7 +29,7 @@ Every message with its wording. Open one to:
 2. **Preview** it with example values, or **send yourself a test**.
 3. **Use the default wording again**, if you changed it.
 
-Untick **Send this message** to stop it, by email and by WhatsApp.
+Untick **Send this message** to stop its email. Its WhatsApp switch is in *Notification settings*.
 
 ## Sent messages
 

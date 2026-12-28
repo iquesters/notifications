@@ -94,11 +94,9 @@ class ResendTest extends TestCase
         $this->assertRefused($log, 'WhatsApp is switched off for this organisation.');
         $this->switches(['email', 'whatsapp'], ['email']);
         $this->assertRefused($log, 'WhatsApp is switched off for this message.');
-        $this->switches(['email', 'whatsapp'], ['whatsapp']);
-        $this->assertRefused($log, 'This message is switched off.');
 
-        // Emails off as a whole don't stop WhatsApp.
-        $this->switches(['whatsapp'], ['email', 'whatsapp']);
+        // Its own email off, or emails off as a whole, don't stop WhatsApp.
+        $this->switches(['whatsapp'], ['whatsapp']);
         $this->postJson('/notifications/logs/'.$log->uid.'/resend')->assertOk();
         Http::assertSentCount(1);
     }
