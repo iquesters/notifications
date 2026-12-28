@@ -56,7 +56,7 @@ A message that fails is an error in the log. It stops neither the page, nor the 
 
 - Closed until `use_queue` is on: nothing is saved or sent, and its switches are greyed out with *Coming soon*.
 - Then one job (`Jobs\SendToEveryoneJob`) reads the people 100 at a time and makes one line in the log and one small job for each person and channel. A channel that is switched off gets no lines.
-- They go on a queue of their own, the setting `queue` with `-everyone` behind it (`default-everyone`). **The worker has to listen to it too:** `php artisan queue:work --queue=default,default-everyone`.
+- They go on a queue of their own, the setting `queue` with `-everyone` behind it (`default-everyone`). **The worker has to listen to it too:** `php artisan queue:work --queue=default,default-everyone`. **With more than one worker, set the queue connection's `retry_after` (`DB_QUEUE_RETRY_AFTER`) above 600:** the job may take 600 seconds, and with Laravel's 90 a second worker would start it again meanwhile.
 - `notification_logs.once_key` is unique: a job that runs twice sends once, and two registrations with one address get one message.
 
 ## 2. A message your module sends
