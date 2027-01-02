@@ -24,8 +24,10 @@ use Iquesters\Notifications\Models\NotificationLog;
  *
  *     Details: {{4}}
  *
- * {{1}} the person's name, {{2}} the organisation, {{3}} the type's WhatsApp text (one line),
- * {{4}} its link. A module gives a type its text and link when it registers it:
+ *     Thank you.
+ *
+ * {{1}} the person's name, {{2}} the organisation (or the type's "from", e.g. with the event's
+ * name too), {{3}} the type's WhatsApp text (one line), {{4}} its link. A module gives a type its text and link when it registers it:
  *
  *     'whatsapp' => ['text' => 'You\'re registered for {{event}} ({{date}}).', 'link' => '{{event_url}}', 'recommended' => true],
  *
@@ -34,8 +36,8 @@ use Iquesters\Notifications\Models\NotificationLog;
  */
 class WhatsApp
 {
-    /** The template's text, as it is to be made in Meta's WhatsApp Manager. */
-    public const TEMPLATE_BODY = "Hi {{1}}, an update from {{2}}:\n\n{{3}}\n\nDetails: {{4}}";
+    /** The template's text, as it is to be made in Meta's WhatsApp Manager (which refuses one that ends with a value). */
+    public const TEMPLATE_BODY = "Hi {{1}}, an update from {{2}}:\n\n{{3}}\n\nDetails: {{4}}\n\nThank you.";
 
     /** Set up: switched on, with the number's id, the access token and the template's name. */
     public static function ready(): bool
@@ -75,7 +77,7 @@ class WhatsApp
     }
 
     /**
-     * The template's four values for one message: name, organisation, text, link. Never empty
+     * The template's four values for one message: name, who it is from, text, link. Never empty
      * (WhatsApp refuses an empty value) and on one line (it refuses new lines and tabs).
      *
      * @return array{0: string, 1: string, 2: string, 3: string}
@@ -83,15 +85,22 @@ class WhatsApp
     public static function parameters(string $type, array $values, ?string $name = null): array
     {
         $definition = app(NotificationTypes::class)->get($type)['short'] ?? [];
-        $text = self::line(Renderer::text((string) ($definition['text'] ?? ''), $values));
+        // The wording's **bold** marks go; what a value has (a link with __ in it) stays.
+        $text = self::line(Renderer::text(str_replace(['**', '__'], '', (string) ($definition['text'] ?? '')), $values));
         $link = self::line(Renderer::text((string) ($definition['link'] ?? ''), $values));
 
         return [
             self::line((string) ($values['name'] ?? $name ?? '')) ?: 'there',
-            self::line((string) ($values['organisation'] ?? '')) ?: (string) config('app.name'),
+            self::line(Renderer::text((string) ($definition['from'] ?? '{{organisation}}'), $values)) ?: (string) config('app.name'),
             mb_substr($text, 0, 900),
             $link !== '' ? $link : PublicSite::url(),
         ];
+    }
+
+    /** The message as people read it: the template with its four values (parameters()). */
+    public static function filled(array $parameters): string
+    {
+        return strtr(self::TEMPLATE_BODY, array_combine(['{{1}}', '{{2}}', '{{3}}', '{{4}}'], $parameters));
     }
 
     /**
@@ -139,11 +148,10 @@ class WhatsApp
             ->count();
     }
 
-    /** One line, without **bold** marks; a [label](link) as "label: link". */
+    /** One line; a [label](link) as "label: link". */
     private static function line(string $text): string
     {
         $text = preg_replace('/\[([^\]]+)\]\(([^)\s]+)\)/', '$1: $2', $text) ?? $text;
-        $text = str_replace(['**', '__'], '', $text);
 
         return trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
     }

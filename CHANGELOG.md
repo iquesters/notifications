@@ -5,6 +5,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (2 Jan): for a message someone writes themselves
+- **A person can get a message by some channels only** (`'channels' => ['whatsapp']` beside their address), e.g. when an organiser chooses how it goes.
+- **`Support\Preview::of()`**: a message as one person would get it, by email and by WhatsApp. Nothing is sent or saved.
+- **A value keeps its line breaks** in an email; before, a text of several lines became one.
+- **A text somebody wrote can have \*bold\*, \_italic\_ and links**, as in a WhatsApp chat: `{{name|formatted}}` in the email's wording (`Renderer::formatted()`). Everything else in it is still escaped.
+- **A message can say who it is from on WhatsApp** (`from` in `short`), e.g. the organisation and the event, so the text itself starts on a new line.
+
+### Fixed (2 Jan)
+- **The WhatsApp template to make in Meta ends with *Thank you.***: Meta refuses one that ends with a value, as the one before did.
+- **A link with two underscores stays whole in a WhatsApp message**; they were taken out.
+
 ### Added (28 Dec): messages by hooks, channels as plug-ins, messages to everyone
 - **A message declared with foundation's `Messages` is sent by itself when its hook fires** (`Support\HookMessages`), to one person or a list of a few. The screens show it like any other. `NotificationTypes::register()` and `Notifications::send()` work as before.
 - **A message can start switched off**, or on for chosen channels (`default`), for old and new organisations.

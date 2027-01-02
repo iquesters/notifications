@@ -52,6 +52,12 @@ Messages::declare('event.registration.cancelled_by_organiser', [
 
 A message that fails is an error in the log. It stops neither the page, nor the other messages, nor the same message to other people.
 
+**Only by some channels.** A person can have `'channels' => ['whatsapp']`: they get the message by these only, e.g. when an organiser chooses how it goes. Without it: by every channel that is switched on.
+
+**What a person would get**, e.g. beside the box where a message is written: `Support\Preview::of($type, $organisationId, $values, $name)` gives the email (`subject`, `html`) and the WhatsApp message (`text`, and `html` with its bold and italic). Nothing is sent or saved.
+
+**Who it is from, on WhatsApp.** `'short' => ['from' => '{{organisation}} about {{event}}', 'text' => '{{message}}', …]` puts more than the organisation's name into the template's first line; the text then starts on a new line. WhatsApp takes no line breaks inside a text: its lines become one paragraph.
+
 **To everyone.** With `'everyone' => true`, `to` gives the people one after another (a generator, e.g. over `lazyById(100)`).
 
 - Closed until `use_queue` is on: nothing is saved or sent, and its switches are greyed out with *Coming soon*.
@@ -121,7 +127,7 @@ An organisation that switched the message off counts even when it kept the defau
 
 For a message that starts off (`'default' => []`) the organisation's own switch decides; the platform's row is only what a new organisation starts with.
 
-Placeholders look like `{{name}}`. One without a value is left out. Values are shown as plain text: HTML in them is escaped. The body takes light formatting (**bold**, lists, links); HTML typed in it is removed, and no code runs.
+Placeholders look like `{{name}}`. One without a value is left out. Values are shown as plain text: HTML in them is escaped, and their line breaks stay. `{{name|formatted}}`, for a text somebody wrote, also shows `*bold*`, `_italic_` and its links. The body takes light formatting (**bold**, lists, links); HTML typed in it is removed, and no code runs.
 
 ## How a message goes out
 

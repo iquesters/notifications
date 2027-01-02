@@ -48,7 +48,7 @@ class Notifications
             $conf = ConfProvider::from(Module::NOTIFICATIONS);
 
             foreach (Channels::all() as $channel) {
-                if (! Channels::carries($channel, $types->get($type)) || ! self::isLogged($type, $channel, $organisationId)) {
+                if (! Channels::carries($channel, $types->get($type)) || ! Channels::wants($recipient, $channel) || ! self::isLogged($type, $channel, $organisationId)) {
                     continue;
                 }
                 $log = self::log($type, $channel, $organisationId, $recipient, $variables, $ref);

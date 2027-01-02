@@ -14,6 +14,8 @@ use Iquesters\Notifications\Notifications;
 use Iquesters\Notifications\Support\NotificationForms;
 use Iquesters\Notifications\Support\NotificationTypes;
 use Iquesters\Notifications\Support\OrganisationChannels;
+use Iquesters\Notifications\Support\Preview;
+use Iquesters\Notifications\Support\Renderer;
 use Iquesters\Notifications\Support\Templates;
 use Iquesters\Notifications\Support\WhatsApp;
 use Iquesters\Notifications\Tests\TestCase;
@@ -70,6 +72,43 @@ class WhatsAppTest extends TestCase
     private function logs(): array
     {
         return NotificationLog::query()->orderBy('id')->get()->map(fn ($l) => [$l->channel, $l->status, $l->recipient])->all();
+    }
+
+    public function test_a_preview_shows_what_a_person_gets_and_sends_nothing(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $preview = Preview::of('event.registration.confirmed', $organisation->id, ['name' => 'Rahul Sen', 'organisation' => 'TTV Alumni', 'event' => 'Annual Meet', 'event_url' => 'https://example.test/e/1']);
+
+        $this->assertSame("Hi Rahul Sen, an update from TTV Alumni:\n\nYou're registered for Annual Meet. See you there!\n\nDetails: https://example.test/e/1\n\nThank you.", $preview['whatsapp']['text']);
+        $this->assertStringContainsString('Annual Meet', $preview['email']['html']);
+        $this->assertNotSame('', $preview['email']['subject']);
+        $this->assertSame([], $this->logs());
+        Http::assertNothingSent();
+    }
+
+    public function test_a_text_somebody_wrote_keeps_its_bold_italic_and_links(): void
+    {
+        $link = '<a href="https://example.test/a_b_c?x=1&amp;y=__2">https://example.test/a_b_c?x=1&amp;y=__2</a>';
+        foreach ([
+            "*Be ready* for _tomorrow_!\nThe app: https://example.test/a_b_c?x=1&y=__2." => "<strong>Be ready</strong> for <em>tomorrow</em>!<br>\nThe app: {$link}.",
+            '*_Both_*, _*both*_' => '<strong><em>Both</em></strong>, <em><strong>both</strong></em>',
+            '2 * 3 * 4, snake_case_name, * no *, **' => '2 * 3 * 4, snake_case_name, * no *, **',
+            '*<script>x</script>* https://example.test/"onclick="x javascript:x' => '<strong>&lt;script&gt;x&lt;/script&gt;</strong> <a href="https://example.test/">https://example.test/</a>&quot;onclick=&quot;x javascript:x',
+        ] as $written => $html) {
+            $this->assertSame($html, Renderer::formatted($written));
+        }
+        // Only where the wording says so, and never in a subject.
+        $this->assertStringContainsString('<strong>a</strong> *a*', Renderer::html('{{x|formatted}} {{x}}', ['x' => '*a*']));
+        $this->assertSame('*a*', Renderer::text('{{x|formatted}}', ['x' => '*a*']));
+    }
+
+    public function test_a_message_can_say_who_it_is_from_and_its_links_stay_whole(): void
+    {
+        app(NotificationTypes::class)->register('shop.note', ['label' => 'Note', 'short' => ['from' => '{{organisation}} about {{event}}', 'text' => '**News:** {{message}}', 'link' => '{{event_url}}']]);
+        $values = ['name' => 'Rahul Sen', 'organisation' => 'TTV Alumni', 'event' => 'Annual Meet', 'message' => "*Be ready!*\nhttps://example.test/a__b", 'event_url' => 'https://example.test/e__1'];
+
+        $this->assertSame(['Rahul Sen', 'TTV Alumni about Annual Meet', 'News: *Be ready!* https://example.test/a__b', 'https://example.test/e__1'], WhatsApp::parameters('shop.note', $values));
+        $this->assertStringContainsString('<strong>Be ready!</strong>', Preview::of('shop.note', null, $values)['whatsapp']['html']);
     }
 
     public function test_off_by_default_email_only(): void
