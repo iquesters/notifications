@@ -85,6 +85,9 @@ class SendToEveryoneJob implements ShouldQueue
             foreach ($some as $person) {
                 foreach ($channels as $channel) {
                     $each(function () use ($channel, $person, &$lines, &$seen) {
+                        if (! Channels::wants($person, $channel)) {
+                            return;
+                        }
                         $key = $this->onceKey($channel, $person);
                         if (! isset($seen[$key])) {
                             $seen[$key] = true;

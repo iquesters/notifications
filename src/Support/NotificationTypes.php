@@ -67,8 +67,9 @@ class NotificationTypes
             // Values never kept in the log (e.g. the code itself); shown there as ••••.
             'secret' => array_values((array) ($definition['secret'] ?? [])),
             // Its one line and link ({{name}} placeholders) for WhatsApp and every other channel without
-            // a wording of its own. Without a text it goes by email only.
-            'short' => array_intersect_key((array) ($definition['short'] ?? $definition['whatsapp'] ?? []), array_flip(['text', 'link'])),
+            // a wording of its own. Without a text it goes by email only. "from": who WhatsApp says it is
+            // from, instead of only the organisation.
+            'short' => array_intersect_key((array) ($definition['short'] ?? $definition['whatsapp'] ?? []), array_flip(['text', 'link', 'from'])),
             // The channels marked Recommended on the organisations' page.
             'recommended' => array_values((array) ($definition['recommended'] ?? (($definition['whatsapp']['recommended'] ?? false) ? ['whatsapp'] : []))),
             // The channels it goes by until an organisation changes them.

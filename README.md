@@ -81,7 +81,11 @@ Each WhatsApp message costs money, so each organisation chooses which messages g
    {{3}}
 
    Details: {{4}}
+
+   Thank you.
    ```
+
+   Keep its last line: Meta refuses a template that ends with a value.
 
    Sample values for the review: `Rahul`, `Riverside Alumni`, `Your payment of ₹600.00 for ORD-0001 is confirmed. Thank you, you're all set!`, `https://example.com/pay/123`.
 2. When it is approved, fill in the settings above and turn `whatsapp_enabled` on.

@@ -146,6 +146,10 @@ class SendingRulesTest extends TestCase
         // A value is never formatting either, and a placeholder without a value is left out.
         $this->assertStringContainsString('**Rahul** &lt;i&gt;Sen&lt;/i&gt;', $html);
         $this->assertStringNotContainsString('unknown', $html);
+        // Its line breaks stay; that is all.
+        $this->assertStringContainsString("<p>Bring your pass.<br>\n&lt;b&gt;Lunch&lt;/b&gt; is at 1 PM.</p>", Renderer::html('{{message}}', ['message' => "Bring your pass.\n<b>Lunch</b> is at 1 PM.\n"]));
+        // So do a value's outer spaces.
+        $this->assertStringContainsString('Now updated. Your donation', Renderer::html('{{changed}}Your donation', ['changed' => 'Now updated. ']));
     }
 
     /** Opening the page makes an organisation's copies: the system did, not the admin who opened it. */

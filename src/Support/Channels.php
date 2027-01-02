@@ -51,6 +51,17 @@ final class Channels
             : trim((string) ($type['short']['text'] ?? '')) !== '';
     }
 
+    /**
+     * Whether this person gets it by this channel: by all, unless the module names some ("channels",
+     * e.g. an organiser who sends a message by WhatsApp only).
+     *
+     * @param  array{channels?: string[]}  $person
+     */
+    public static function wants(array $person, Channel $channel): bool
+    {
+        return ! isset($person['channels']) || in_array($channel->key(), $person['channels'], true);
+    }
+
     /** A channel's name on the screens, also of one that is gone. */
     public static function label(string $key): string
     {

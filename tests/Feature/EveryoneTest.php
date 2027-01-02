@@ -153,6 +153,28 @@ class EveryoneTest extends TestCase
             [$log->status, $log->subject, $log->recipient, $log->organisation_id, $log->ref_id]);
     }
 
+    public function test_a_person_can_get_it_by_some_channels_only(): void
+    {
+        $this->openQueue();
+        Queue::fake();
+        $this->people = [$this->person('asha', ['channels' => ['email']]), $this->person('ravi', ['channels' => ['whatsapp']]), $this->person('mira')];
+        (new SendToEveryoneJob(self::MESSAGE, $this->organisation, []))->handle();
+
+        // WhatsApp isn't set up here: nobody gets it by email instead.
+        $this->assertSame(['asha@example.test', 'mira@example.test'], NotificationLog::query()->orderBy('id')->pluck('recipient')->all());
+        Queue::assertPushed(SendNotification::class, 2);
+
+        // One given wrongly doesn't stop those after it.
+        $this->people = [$this->person('mina', ['channels' => 'email']), $this->person('tara')];
+        try {
+            (new SendToEveryoneJob(self::MESSAGE, $this->organisation, []))->handle();
+            $this->fail('The queue must hear of it.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('1 not made', $e->getMessage());
+        }
+        $this->assertSame('tara@example.test', NotificationLog::query()->latest('id')->value('recipient'));
+    }
+
     public function test_run_twice_or_booked_twice_each_address_gets_it_once(): void
     {
         $this->openQueue();
