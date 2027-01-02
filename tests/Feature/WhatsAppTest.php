@@ -94,6 +94,8 @@ class WhatsAppTest extends TestCase
             '*_Both_*, _*both*_' => '<strong><em>Both</em></strong>, <em><strong>both</strong></em>',
             '2 * 3 * 4, snake_case_name, * no *, **' => '2 * 3 * 4, snake_case_name, * no *, **',
             '*<script>x</script>* https://example.test/"onclick="x javascript:x' => '<strong>&lt;script&gt;x&lt;/script&gt;</strong> <a href="https://example.test/">https://example.test/</a>&quot;onclick=&quot;x javascript:x',
+            '(see https://example.test/Mercury_(planet)).' => '(see <a href="https://example.test/Mercury_(planet)">https://example.test/Mercury_(planet)</a>).',
+            "_Get it: https://example.test/app_\nhttps://example.test/alumni_" => '<em>Get it: <a href="https://example.test/app">https://example.test/app</a></em><br>'."\n".'<a href="https://example.test/alumni_">https://example.test/alumni_</a>',
         ] as $written => $html) {
             $this->assertSame($html, Renderer::formatted($written));
         }
@@ -108,6 +110,8 @@ class WhatsAppTest extends TestCase
         $values = ['name' => 'Rahul Sen', 'organisation' => 'TTV Alumni', 'event' => 'Annual Meet', 'message' => "*Be ready!*\nhttps://example.test/a__b", 'event_url' => 'https://example.test/e__1'];
 
         $this->assertSame(['Rahul Sen', 'TTV Alumni about Annual Meet', 'News: *Be ready!* https://example.test/a__b', 'https://example.test/e__1'], WhatsApp::parameters('shop.note', $values));
+        // **Bold** of an email isn't bold here: no marks, also in a value.
+        $this->assertSame('News: Pay until 6 PM', WhatsApp::parameters('shop.note', ['message' => 'Pay until **6 PM**'] + $values)[2]);
         $this->assertStringContainsString('<strong>Be ready!</strong>', Preview::of('shop.note', null, $values)['whatsapp']['html']);
     }
 

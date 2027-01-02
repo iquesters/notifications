@@ -85,8 +85,8 @@ class WhatsApp
     public static function parameters(string $type, array $values, ?string $name = null): array
     {
         $definition = app(NotificationTypes::class)->get($type)['short'] ?? [];
-        // The wording's **bold** marks go; what a value has (a link with __ in it) stays.
-        $text = self::line(Renderer::text(str_replace(['**', '__'], '', (string) ($definition['text'] ?? '')), $values));
+        // __ goes from the wording only: a value can be a link with it.
+        $text = self::line(Renderer::text(str_replace('__', '', (string) ($definition['text'] ?? '')), $values));
         $link = self::line(Renderer::text((string) ($definition['link'] ?? ''), $values));
 
         return [
@@ -148,10 +148,11 @@ class WhatsApp
             ->count();
     }
 
-    /** One line; a [label](link) as "label: link". */
+    /** One line, without **bold** marks; a [label](link) as "label: link". */
     private static function line(string $text): string
     {
         $text = preg_replace('/\[([^\]]+)\]\(([^)\s]+)\)/', '$1: $2', $text) ?? $text;
+        $text = str_replace('**', '', $text);
 
         return trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
     }

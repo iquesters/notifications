@@ -32,8 +32,9 @@ class Renderer
         }, (string) $template);
         $html = Str::markdown($marked, ['html_input' => 'strip', 'allow_unsafe_links' => false]);
         foreach ($tokens as $token => [$name, $formatted]) {
-            $value = trim((string) ($values[$name] ?? ''));
-            $html = str_replace($token, $formatted ? self::formatted($value) : nl2br(e($value), false), $html);
+            $value = (string) ($values[$name] ?? '');
+            // A plain one keeps its outer spaces: a wording can rely on them.
+            $html = str_replace($token, $formatted ? self::formatted(trim($value)) : nl2br(e(trim($value, "\r\n")), false), $html);
         }
 
         return $html;
@@ -44,11 +45,14 @@ class Renderer
     {
         // Links first, out of the way: an underscore in one isn't a mark.
         $links = [];
-        $text = preg_replace_callback('~https?://[^\s<>"\']*[^\s<>"\'.,!?;:)*_]~i', function ($m) use (&$links) {
-            $links[] = $m[0];
+        $text = str_replace(["\x02", "\x03"], '', $text);
+        $text = preg_replace_callback('~https?://[^\s<>"\'.,!?;:)*_][^\s<>"\']*~i', function ($m) use (&$links, $text) {
+            [$found, $at] = $m[0];
+            $link = self::link($found, (string) strrchr("\n".substr($text, 0, $at), "\n"));
+            $links[] = $link;
 
-            return "\x02".(count($links) - 1)."\x03";
-        }, str_replace(["\x02", "\x03"], '', $text));
+            return "\x02".(count($links) - 1)."\x03".substr($found, strlen($link));
+        }, $text, flags: PREG_OFFSET_CAPTURE);
         $html = e($text);
         foreach (['\*' => 'strong', '_' => 'em'] as $mark => $tag) {
             $html = preg_replace("/(?<![\\p{L}\\p{N}{$mark}]){$mark}(?=\\S)([^{$mark}\\n]+)(?<=\\S){$mark}(?![\\p{L}\\p{N}{$mark}])/u", "<{$tag}>$1</{$tag}>", $html) ?? $html;
@@ -56,5 +60,25 @@ class Renderer
         $html = preg_replace_callback('/\x02(\d+)\x03/', fn ($m) => '<a href="'.e($links[(int) $m[1]]).'">'.e($links[(int) $m[1]]).'</a>', $html);
 
         return nl2br($html, false);
+    }
+
+    /** A link found in a text, without what belongs to the sentence around it: its full stop, its bracket, the mark that ends its *bold*. */
+    private static function link(string $found, string $before): string
+    {
+        while (preg_match('/[.,!?;:)*_]$/', $found)) {
+            $last = substr($found, -1);
+            $own = match ($last) {
+                ')' => substr_count($found, '(') >= substr_count($found, ')'),
+                // One opened earlier in the line ends here.
+                '*', '_' => substr_count($before, $last) % 2 === 0,
+                default => false,
+            };
+            if ($own) {
+                break;
+            }
+            $found = substr($found, 0, -1);
+        }
+
+        return $found;
     }
 }

@@ -83,8 +83,11 @@ class SendToEveryoneJob implements ShouldQueue
             WorkerHeartbeat::seen($this->queue);
             $lines = [];
             foreach ($some as $person) {
-                foreach (array_filter($channels, fn (Channel $channel) => Channels::wants($person, $channel)) as $channel) {
+                foreach ($channels as $channel) {
                     $each(function () use ($channel, $person, &$lines, &$seen) {
+                        if (! Channels::wants($person, $channel)) {
+                            return;
+                        }
                         $key = $this->onceKey($channel, $person);
                         if (! isset($seen[$key])) {
                             $seen[$key] = true;
