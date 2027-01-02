@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed (2 Jan)
 - **The WhatsApp template to make in Meta ends with *Thank you.***: Meta refuses one that ends with a value, as the one before did.
+- **The WhatsApp preview shows the words of the template Meta approved**, with the app's name (`APP_NAME`) in its last line; the one before was refused (few words for its values, then not taken as Utility). Sending is the same: Meta adds the words.
 - **A link with two underscores stays whole in a WhatsApp message**; they were taken out.
 
 ### Added (28 Dec): messages by hooks, channels as plug-ins, messages to everyone

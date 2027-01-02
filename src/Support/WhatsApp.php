@@ -18,13 +18,13 @@ use Iquesters\Notifications\Models\NotificationLog;
  * The template, made once in Meta's WhatsApp Manager (category Utility, its name in the
  * setting whatsapp_template), has four values:
  *
- *     Hi {{1}}, an update from {{2}}:
+ *     Hi {{1}}, you have an update on your event registration from {{2}}.
  *
  *     {{3}}
  *
- *     Details: {{4}}
+ *     Your registration details are on this page: {{4}}
  *
- *     Thank you.
+ *     You get this service message because you registered through *the app's name*.
  *
  * {{1}} the person's name, {{2}} the organisation (or the type's "from", e.g. with the event's
  * name too), {{3}} the type's WhatsApp text (one line), {{4}} its link. A module gives a type its text and link when it registers it:
@@ -36,8 +36,11 @@ use Iquesters\Notifications\Models\NotificationLog;
  */
 class WhatsApp
 {
-    /** The template's text, as it is to be made in Meta's WhatsApp Manager (which refuses one that ends with a value). */
-    public const TEMPLATE_BODY = "Hi {{1}}, an update from {{2}}:\n\n{{3}}\n\nDetails: {{4}}\n\nThank you.";
+    /**
+     * The template's text, as it is to be made in Meta's WhatsApp Manager, with the app's name (config app.name) for {{app}}.
+     * Meta took it as Utility because it says what it is about; it refuses one with few words for its values, or that ends with one.
+     */
+    public const TEMPLATE_BODY = "Hi {{1}}, you have an update on your event registration from {{2}}.\n\n{{3}}\n\nYour registration details are on this page: {{4}}\n\nYou get this service message because you registered through *{{app}}*.";
 
     /** Set up: switched on, with the number's id, the access token and the template's name. */
     public static function ready(): bool
@@ -100,7 +103,7 @@ class WhatsApp
     /** The message as people read it: the template with its four values (parameters()). */
     public static function filled(array $parameters): string
     {
-        return strtr(self::TEMPLATE_BODY, array_combine(['{{1}}', '{{2}}', '{{3}}', '{{4}}'], $parameters));
+        return strtr(self::TEMPLATE_BODY, array_combine(['{{1}}', '{{2}}', '{{3}}', '{{4}}'], $parameters) + ['{{app}}' => (string) config('app.name')]);
     }
 
     /**

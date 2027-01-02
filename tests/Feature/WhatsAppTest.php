@@ -76,10 +76,11 @@ class WhatsAppTest extends TestCase
 
     public function test_a_preview_shows_what_a_person_gets_and_sends_nothing(): void
     {
+        config(['app.name' => 'Our App']);
         $organisation = $this->makeOrganisation();
         $preview = Preview::of('event.registration.confirmed', $organisation->id, ['name' => 'Rahul Sen', 'organisation' => 'TTV Alumni', 'event' => 'Annual Meet', 'event_url' => 'https://example.test/e/1']);
 
-        $this->assertSame("Hi Rahul Sen, an update from TTV Alumni:\n\nYou're registered for Annual Meet. See you there!\n\nDetails: https://example.test/e/1\n\nThank you.", $preview['whatsapp']['text']);
+        $this->assertSame("Hi Rahul Sen, you have an update on your event registration from TTV Alumni.\n\nYou're registered for Annual Meet. See you there!\n\nYour registration details are on this page: https://example.test/e/1\n\nYou get this service message because you registered through *Our App*.", $preview['whatsapp']['text']);
         $this->assertStringContainsString('Annual Meet', $preview['email']['html']);
         $this->assertNotSame('', $preview['email']['subject']);
         $this->assertSame([], $this->logs());

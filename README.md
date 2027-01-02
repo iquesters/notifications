@@ -76,18 +76,18 @@ Each WhatsApp message costs money, so each organisation chooses which messages g
 1. In Meta's WhatsApp Manager, create a template named as `whatsapp_template` (default `notification_update`), category **Utility**, language as `whatsapp_language`, with this body:
 
    ```
-   Hi {{1}}, an update from {{2}}:
+   Hi {{1}}, you have an update on your event registration from {{2}}.
 
    {{3}}
 
-   Details: {{4}}
+   Your registration details are on this page: {{4}}
 
-   Thank you.
+   You get this service message because you registered through *Your app*.
    ```
 
-   Keep its last line: Meta refuses a template that ends with a value.
+   Write your app's name (`APP_NAME`) for *Your app*. Keep the words as they are: Meta refuses a template that ends with a value or has few words for its values, and took this one as Utility because it says what it is about. The preview of a message shows these words.
 
-   Sample values for the review: `Rahul`, `Riverside Alumni`, `Your payment of ₹600.00 for ORD-0001 is confirmed. Thank you, you're all set!`, `https://example.com/pay/123`.
+   Sample values for the review: `Rahul`, `Riverside Alumni`, `Your registration for Annual Meet on Sun, 3 Jan 2027, 8:30 AM is confirmed for 2 people.`, `https://example.com/events/123`.
 2. When it is approved, fill in the settings above and turn `whatsapp_enabled` on.
 
 `{{1}}` is the person's name, `{{2}}` the organisation, `{{3}}` the type's WhatsApp line, `{{4}}` its link. A module gives a type its line and link when it registers it (only those types can go by WhatsApp):
